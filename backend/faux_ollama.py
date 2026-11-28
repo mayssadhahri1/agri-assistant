@@ -12,7 +12,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 11434
-MODELE = "qwen2.5vl:3b"
+MODELE = "qwen3-vl:2b-instruct"
 
 REPONSES = {
     "fr": {

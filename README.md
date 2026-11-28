@@ -491,7 +491,8 @@ Le script ajoute les nouvelles colonnes (les anciens comptes restent « valide �
 enregistrée dans l'historique avec `diagnostic`, `confiance` et `temps_reponse_ms`.
 
 1. Installer Ollama : https://ollama.com/download
-2. Télécharger le modèle : `ollama pull qwen2.5vl:3b` (≈ 3,2 Go)
+2. Télécharger le modèle : `ollama pull qwen3-vl:2b-instruct` (≈ 2 Go)
+   (si le disque C: est plein : `setx OLLAMA_MODELS "D:\ollama\models"` puis redémarrer Ollama)
 3. Vérifier : `GET /assistant/etat` → `"ollama": true, "modele_installe": true`
 
 - Le modèle reçoit la question, les photos (réduites à 1024 px) et la parcelle (culture, surface, date de plantation).

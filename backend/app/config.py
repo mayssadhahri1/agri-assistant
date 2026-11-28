@@ -20,8 +20,9 @@ class Settings(BaseSettings):
 
     # --- Assistant IA (VLM servi par Ollama, cahier des charges F1) ---
     ollama_url: str = "http://localhost:11434"
-    vlm_modele: str = "qwen2.5vl:3b"
-    vlm_timeout_s: int = 180          # un petit PC sans GPU peut être lent
+    vlm_modele: str = "qwen3-vl:2b-instruct"   # petit modèle (≈ 2 Go), sans mode « thinking »
+    vlm_timeout_s: int = 300          # un PC sans carte graphique peut être lent
+    vlm_max_mots: int = 700           # nombre maximum de tokens générés par réponse
     seuil_confiance: float = 0.5      # en dessous : la réponse est signalée comme douteuse
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

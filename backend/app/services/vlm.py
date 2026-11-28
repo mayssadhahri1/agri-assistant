@@ -199,7 +199,9 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
         ],
         "format": SCHEMA_REPONSE,
         "stream": False,
-        "options": {"temperature": 0.2},
+        "think": False,   # pas de « réflexion » cachée : sur CPU elle prend plusieurs minutes
+        # num_predict limite la longueur de la réponse (temps de réponse maîtrisé sur CPU)
+        "options": {"temperature": 0.2, "num_predict": settings.vlm_max_mots},
     }, timeout=settings.vlm_timeout_s)
     temps_ms = int((time.perf_counter() - debut) * 1000)
 
