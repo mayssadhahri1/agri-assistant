@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     # Durée de validité des boutons Accepter / Refuser reçus par l'admin
     decision_lien_heures: int = 72
 
+    # --- Assistant IA (VLM servi par Ollama, cahier des charges F1) ---
+    ollama_url: str = "http://localhost:11434"
+    vlm_modele: str = "qwen2.5vl:3b"
+    vlm_timeout_s: int = 180          # un petit PC sans GPU peut être lent
+    seuil_confiance: float = 0.5      # en dessous : la réponse est signalée comme douteuse
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

@@ -1,0 +1,217 @@
+"""Réponse de l'assistant avec un modèle vision-langage (VLM) servi par Ollama (F1).
+
+Le backend envoie à Ollama la question, les photos et le contexte de la parcelle.
+Le modèle répond en JSON (diagnostic, confiance, causes, actions...) et on en fait
+un texte clair, dans la langue de la question (fr ou ar).
+
+Ollama doit tourner sur le PC : https://ollama.com puis `ollama pull qwen2.5vl:3b`.
+"""
+import base64
+import io
+import json
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+
+from PIL import Image
+
+from ..config import settings
+
+# Format de réponse imposé au modèle (Ollama « structured outputs »)
+SCHEMA_REPONSE = {
+    "type": "object",
+    "properties": {
+        "observations": {"type": "string"},
+        "diagnostic": {"type": "string"},
+        "confiance": {"type": "number"},
+        "causes": {"type": "array", "items": {"type": "string"}},
+        "actions": {"type": "array", "items": {"type": "string"}},
+        "contacter_expert": {"type": "string"},
+        "questions_complementaires": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["diagnostic", "confiance", "causes", "actions"],
+}
+
+CONSIGNES = {
+    "fr": (
+        "Tu es un ingénieur agronome tunisien qui aide des agriculteurs. "
+        "Réponds en FRANÇAIS simple, avec des phrases courtes. "
+        "Regarde bien les photos (taches, couleur, déformation, insectes) avant de répondre. "
+        "Si tu n'es pas sûr, dis-le : mets une confiance basse et pose des questions complémentaires. "
+        "N'invente rien. Ne donne pas de dose précise de pesticide : renvoie vers un technicien agricole."
+    ),
+    "ar": (
+        "أنت مهندس فلاحي تونسي تساعد الفلاحين. "
+        "أجب باللغة العربية البسيطة وبجمل قصيرة. "
+        "انظر جيداً إلى الصور (البقع، اللون، التشوه، الحشرات) قبل الإجابة. "
+        "إذا لم تكن متأكداً، قل ذلك: ضع ثقة منخفضة واطرح أسئلة إضافية. "
+        "لا تخترع معلومات. لا تعطِ جرعة دقيقة للمبيدات: انصح بمراجعة تقني فلاحي."
+    ),
+}
+
+FORMAT_JSON = (
+    "Réponds uniquement avec un objet JSON : observations (ce que tu vois sur les photos), "
+    "diagnostic (problème le plus probable, en quelques mots), confiance (nombre entre 0 et 1), "
+    "causes (liste), actions (liste de conseils concrets), contacter_expert (quand appeler un expert), "
+    "questions_complementaires (liste, vide si tu es sûr). Le texte des valeurs est dans la langue demandée."
+)
+
+TITRES = {
+    "fr": {"obs": "Ce que je vois", "diag": "Diagnostic probable", "conf": "confiance",
+           "causes": "Causes possibles", "actions": "Ce que je conseille",
+           "expert": "Quand contacter un expert", "questions": "Pour mieux vous aider",
+           "doute": "Je ne suis pas sûr de ce diagnostic : un expert va vérifier la réponse."},
+    "ar": {"obs": "ما ألاحظه", "diag": "التشخيص المرجح", "conf": "درجة الثقة",
+           "causes": "الأسباب المحتملة", "actions": "نصائحي",
+           "expert": "متى تتصل بخبير", "questions": "لمساعدتك أكثر",
+           "doute": "لست متأكداً من هذا التشخيص: سيتحقق خبير من الإجابة."},
+}
+
+
+class VLMIndisponible(Exception):
+    """Ollama ne répond pas, ou le modèle n'est pas installé."""
+
+
+@dataclass
+class ReponseVLM:
+    contenu: str                      # texte affiché à l'agriculteur
+    diagnostic: str | None
+    confiance: float | None
+    temps_ms: int
+    details: dict = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------- appels HTTP
+def _post(chemin: str, donnees: dict, timeout: float) -> dict:
+    req = urllib.request.Request(
+        settings.ollama_url.rstrip("/") + chemin,
+        data=json.dumps(donnees).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        if e.code == 404:
+            raise VLMIndisponible(f"Modèle « {settings.vlm_modele} » absent : lancez ollama pull {settings.vlm_modele}")
+        raise VLMIndisponible(f"Erreur Ollama {e.code} : {detail}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise VLMIndisponible(f"Ollama ne répond pas sur {settings.ollama_url} ({e}). Lancez l'application Ollama.")
+
+
+def etat_ollama() -> dict:
+    """Pour GET /assistant/etat : Ollama tourne-t-il et le modèle est-il installé ?"""
+    try:
+        with urllib.request.urlopen(settings.ollama_url.rstrip("/") + "/api/tags", timeout=5) as r:
+            modeles = [m.get("name", "") for m in json.loads(r.read()).get("models", [])]
+    except Exception:
+        return {"ollama": False, "modele": settings.vlm_modele, "modele_installe": False, "modeles": []}
+    installe = any(m == settings.vlm_modele or m.split(":")[0] == settings.vlm_modele for m in modeles)
+    return {"ollama": True, "modele": settings.vlm_modele, "modele_installe": installe, "modeles": modeles}
+
+
+# ---------------------------------------------------------------- préparation
+def image_en_base64(image: Image.Image, cote_max: int = 1024) -> str:
+    """Réduit la photo (plus rapide pour le modèle) et la convertit en base64 JPEG."""
+    img = image.convert("RGB")
+    img.thumbnail((cote_max, cote_max))
+    tampon = io.BytesIO()
+    img.save(tampon, format="JPEG", quality=85)
+    return base64.b64encode(tampon.getvalue()).decode()
+
+
+def _contexte(parcelle, photos_floues: list[str]) -> str:
+    lignes = []
+    if parcelle is not None:
+        lignes.append(f"Culture : {parcelle.culture}")
+        if parcelle.surface_ha:
+            lignes.append(f"Surface : {parcelle.surface_ha} ha")
+        if parcelle.date_plantation:
+            lignes.append(f"Plantée le : {parcelle.date_plantation}")
+    if photos_floues:
+        lignes.append("Photos de mauvaise qualité (à interpréter avec prudence) : " + ", ".join(photos_floues))
+    return "\n".join(lignes)
+
+
+# ---------------------------------------------------------------- mise en forme
+def _liste(valeur) -> list[str]:
+    if isinstance(valeur, list):
+        return [str(v).strip() for v in valeur if str(v).strip()]
+    if isinstance(valeur, str) and valeur.strip():
+        return [valeur.strip()]
+    return []
+
+
+def _confiance(valeur) -> float | None:
+    try:
+        c = float(valeur)
+    except (TypeError, ValueError):
+        return None
+    if c > 1:            # le modèle répond parfois 85 au lieu de 0.85
+        c = c / 100
+    return round(min(max(c, 0.0), 1.0), 2)
+
+
+def mettre_en_forme(donnees: dict, langue: str) -> tuple[str, str | None, float | None]:
+    """JSON du modèle -> (texte pour l'agriculteur, diagnostic, confiance)."""
+    t = TITRES.get(langue, TITRES["fr"])
+    diagnostic = str(donnees.get("diagnostic") or "").strip() or None
+    confiance = _confiance(donnees.get("confiance"))
+    parties = []
+    if donnees.get("observations"):
+        parties.append(f"{t['obs']} : {str(donnees['observations']).strip()}")
+    if diagnostic:
+        pourcent = f" ({t['conf']} {round(confiance * 100)} %)" if confiance is not None else ""
+        parties.append(f"{t['diag']} : {diagnostic}{pourcent}")
+    for cle, titre in (("causes", t["causes"]), ("actions", t["actions"])):
+        elements = _liste(donnees.get(cle))
+        if elements:
+            parties.append(titre + " :\n" + "\n".join(f"- {e}" for e in elements))
+    if donnees.get("contacter_expert"):
+        parties.append(f"{t['expert']} : {str(donnees['contacter_expert']).strip()}")
+    questions = _liste(donnees.get("questions_complementaires"))
+    if confiance is not None and confiance < settings.seuil_confiance:
+        parties.append(t["doute"])
+    if questions:
+        parties.append(t["questions"] + " :\n" + "\n".join(f"- {q}" for q in questions))
+    return "\n\n".join(parties), (diagnostic[:200] if diagnostic else None), confiance
+
+
+# ---------------------------------------------------------------- appel principal
+def repondre(question: str, langue: str, images: list[Image.Image], parcelle=None,
+             photos_floues: list[str] | None = None) -> ReponseVLM:
+    """Envoie la question et les photos au VLM et renvoie la réponse mise en forme."""
+    contexte = _contexte(parcelle, photos_floues or [])
+    texte = (f"Contexte de la parcelle :\n{contexte}\n\n" if contexte else "") + f"Question : {question}"
+    message_user = {"role": "user", "content": texte}
+    if images:
+        message_user["images"] = [image_en_base64(img) for img in images]
+
+    debut = time.perf_counter()
+    resultat = _post("/api/chat", {
+        "model": settings.vlm_modele,
+        "messages": [
+            {"role": "system", "content": CONSIGNES.get(langue, CONSIGNES["fr"]) + "\n" + FORMAT_JSON},
+            message_user,
+        ],
+        "format": SCHEMA_REPONSE,
+        "stream": False,
+        "options": {"temperature": 0.2},
+    }, timeout=settings.vlm_timeout_s)
+    temps_ms = int((time.perf_counter() - debut) * 1000)
+
+    brut = (resultat.get("message") or {}).get("content", "").strip()
+    try:
+        donnees = json.loads(brut)
+        if not isinstance(donnees, dict):
+            raise ValueError
+    except ValueError:
+        # Le modèle n'a pas respecté le JSON : on garde son texte tel quel
+        return ReponseVLM(contenu=brut or "…", diagnostic=None, confiance=None, temps_ms=temps_ms)
+
+    contenu, diagnostic, confiance = mettre_en_forme(donnees, langue)
+    return ReponseVLM(contenu=contenu or brut, diagnostic=diagnostic, confiance=confiance,
+                      temps_ms=temps_ms, details=donnees)

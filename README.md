@@ -486,3 +486,19 @@ Le script ajoute les nouvelles colonnes (les anciens comptes restent « valide �
   `/rag/search` demande d'être connecté.
 - Tests : `python test_etape5.py` (21 tests).
 
+## Étape 6 — Réponse de l'assistant (VLM via Ollama)
+`POST /conversations/{id}/messages` renvoie maintenant la réponse de l'assistant (champ `reponse`),
+enregistrée dans l'historique avec `diagnostic`, `confiance` et `temps_reponse_ms`.
+
+1. Installer Ollama : https://ollama.com/download
+2. Télécharger le modèle : `ollama pull qwen2.5vl:3b` (≈ 3,2 Go)
+3. Vérifier : `GET /assistant/etat` → `"ollama": true, "modele_installe": true`
+
+- Le modèle reçoit la question, les photos (réduites à 1024 px) et la parcelle (culture, surface, date de plantation).
+- Il répond en JSON : observations, diagnostic, confiance (0 à 1), causes, actions, quand contacter un expert,
+  questions complémentaires. Le backend en fait un texte clair, en français ou en arabe.
+- Confiance < `SEUIL_CONFIANCE` (0,5) : la réponse le signale (sera envoyée à l'expert à l'étape F7).
+- Si Ollama est arrêté ou le modèle absent : la question est enregistrée et `assistant_erreur` explique quoi faire.
+- Réglages dans `.env` : `OLLAMA_URL`, `VLM_MODELE`, `VLM_TIMEOUT_S`.
+- Tester sans modèle : `python faux_ollama.py` (imite Ollama), puis `python test_etape6.py`.
+

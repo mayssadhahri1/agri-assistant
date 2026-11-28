@@ -209,13 +209,14 @@ check("Question absente refusée", s, 422)
 s, liste = call("GET", "/conversations", token=tok_a)
 mine = [c for c in liste if c["id"] == cid]
 check("Lister mes conversations", (s, len(mine)), (200, 1))
-check("  nb_messages = 3", mine[0]["nb_messages"] if mine else None, 3)
+# Chaque question peut avoir une réponse de l'assistant (si Ollama tourne) : 3 à 6 messages
+check("  nb_messages entre 3 et 6", 3 <= (mine[0]["nb_messages"] if mine else 0) <= 6, True)
 s, liste = call("GET", f"/conversations?parcelle_id={pid}", token=tok_a)
 check("Filtre par parcelle", any(c["id"] == cid for c in liste), True)
 
 s, detail = call("GET", f"/conversations/{cid}", token=tok_a)
 check("Détail de la conversation", s, 200)
-check("  3 messages", len(detail["messages"]) if s == 200 else None, 3)
+check("  3 questions", sum(m["role"] == "user" for m in detail["messages"]) if s == 200 else None, 3)
 
 check("Autre utilisateur : lire conversation", call("GET", f"/conversations/{cid}", token=tok_b)[0], 404)
 check("Autre utilisateur : poser une question", question(tok_b, cid, "intrus")[0], 404)
@@ -223,7 +224,7 @@ check("Autre utilisateur : supprimer", call("DELETE", f"/conversations/{cid}", t
 
 s, hist = call("GET", f"/parcelles/{pid}/historique", token=tok_a)
 check("Historique de la parcelle", s, 200)
-check("  1 conversation, 3 messages", (len(hist), len(hist[0]["messages"])) if s == 200 and hist else None, (1, 3))
+check("  1 conversation, 3 questions", (len(hist), sum(m["role"] == "user" for m in hist[0]["messages"])) if s == 200 and hist else None, (1, 3))
 check("Autre utilisateur : historique", call("GET", f"/parcelles/{pid}/historique", token=tok_b)[0], 404)
 
 # ---------------------------------------------------------------- nettoyage

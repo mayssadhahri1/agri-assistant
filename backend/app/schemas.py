@@ -209,8 +209,17 @@ class ConversationDetail(ConversationOut):
 
 
 class QuestionOut(BaseModel):
-    message: MessageOut
+    message: MessageOut                          # la question enregistrée
     photos_a_reprendre: list[ProblemePhoto] = []
+    reponse: MessageOut | None = None            # réponse de l'assistant (VLM)
+    assistant_erreur: str | None = None          # si l'assistant n'a pas pu répondre
+
+
+class EtatAssistant(BaseModel):
+    ollama: bool              # Ollama répond-il ?
+    modele: str               # modèle configuré (VLM_MODELE)
+    modele_installe: bool
+    modeles: list[str] = []
 
 
 # =====================================================================

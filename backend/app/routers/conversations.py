@@ -1,9 +1,10 @@
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, Message, Photo, User
+from ..models import Conversation, Message, Parcelle, Photo, User
 from ..schemas import (
     ConversationDetail,
     ConversationIn,
@@ -23,6 +24,7 @@ from ..services.photos import (
     supprimer_fichier,
     verifier_qualite,
 )
+from ..services.vlm import VLMIndisponible, repondre
 from .parcelles import get_parcelle_autorisee
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
@@ -172,5 +174,34 @@ async def poser_question(
         raise
 
     db.refresh(message)
-    # La réponse de l'assistant (agent IA : VLM + RAG + météo) sera ajoutée dans une prochaine étape.
-    return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre)
+
+    # 3) Réponse de l'assistant (VLM via Ollama). Si Ollama ne répond pas,
+    #    la question reste enregistrée et on renvoie un message clair.
+    parcelle = db.get(Parcelle, conv.parcelle_id) if conv.parcelle_id else None
+    try:
+        resultat = await run_in_threadpool(
+            repondre,
+            question.strip(),
+            message.langue or "fr",
+            [image for _, image, _ in images],
+            parcelle,
+            [p.fichier for p in a_reprendre],
+        )
+    except VLMIndisponible as e:
+        return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
+                           assistant_erreur=str(e))
+
+    reponse = Message(
+        conversation_id=conv.id,
+        role="assistant",
+        contenu=resultat.contenu,
+        langue=message.langue,
+        diagnostic=resultat.diagnostic,
+        confiance=resultat.confiance,
+        temps_reponse_ms=resultat.temps_ms,
+    )
+    db.add(reponse)
+    db.commit()
+    db.refresh(reponse)
+    return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
+                       reponse=message_out(reponse))

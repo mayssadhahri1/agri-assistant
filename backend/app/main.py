@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from .database import get_db
-from .routers import admin, auth, comptes, conversations, parcelles
+from .routers import admin, assistant, auth, comptes, conversations, parcelles
 from .services.photos import UPLOAD_DIR
 
 app = FastAPI(
@@ -24,6 +24,7 @@ app.include_router(admin.router)      # validation des comptes (rôle admin)
 app.include_router(comptes.router)    # boutons Accepter / Refuser reçus par email
 app.include_router(parcelles.router)
 app.include_router(conversations.router)
+app.include_router(assistant.router)     # état de l'assistant IA (Ollama)
 
 # RAG : chargé seulement si chromadb / sentence-transformers sont installés,
 # pour que le reste de l'API démarre même sans ces bibliothèques lourdes.
