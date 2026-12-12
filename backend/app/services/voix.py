@@ -64,6 +64,30 @@ def voix_installee() -> tuple[bool, bool]:
             importlib.util.find_spec("edge_tts") is not None)
 
 
+def decoder_audio(chemin: str):
+    """Fichier audio -> son mono 16 kHz (tableau numpy float32), le format attendu par Whisper.
+
+    On décode nous-mêmes avec PyAV : la fonction de faster-whisper utilise une option
+    (metadata_errors) qui n'existe plus dans les versions récentes de PyAV.
+    """
+    import av
+    import numpy as np
+
+    reechantillonneur = av.AudioResampler(format="s16", layout="mono", rate=16000)
+    morceaux = []
+    with av.open(chemin, mode="r") as conteneur:
+        if not conteneur.streams.audio:
+            raise AudioInvalide("Le fichier ne contient pas de son")
+        for trame in conteneur.decode(conteneur.streams.audio[0]):
+            for t in reechantillonneur.resample(trame):
+                morceaux.append(t.to_ndarray().reshape(-1))
+        for t in reechantillonneur.resample(None):  # vide la fin du tampon
+            morceaux.append(t.to_ndarray().reshape(-1))
+    if not morceaux:
+        raise AudioInvalide("Fichier audio vide")
+    return np.concatenate(morceaux).astype(np.float32) / 32768.0
+
+
 def transcrire(octets: bytes) -> Transcription:
     """Enregistrement audio -> texte. Whisper reconnaît la langue (français ou arabe/tunisien)."""
     if not octets:
@@ -77,10 +101,11 @@ def transcrire(octets: bytes) -> Transcription:
         chemin = f.name
 
     def lancer(langue=None, vad=True):
-        segments, info = modele.transcribe(chemin, language=langue, beam_size=1, vad_filter=vad)
+        segments, info = modele.transcribe(son, language=langue, beam_size=1, vad_filter=vad)
         return " ".join(s.text.strip() for s in segments).strip(), info
 
     try:
+        son = decoder_audio(chemin)
         try:
             texte, info = lancer()
         except Exception:
@@ -90,7 +115,7 @@ def transcrire(octets: bytes) -> Transcription:
         if info.language not in ("fr", "ar"):
             # Le tunisien est parfois pris pour une autre langue : on force l'arabe
             texte, info = lancer("ar", vad=False)
-    except VoixIndisponible:
+    except (VoixIndisponible, AudioInvalide):
         raise
     except Exception as e:
         log.exception("Transcription impossible")
