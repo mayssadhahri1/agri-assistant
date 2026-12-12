@@ -64,11 +64,14 @@ def chercher_passages(question: str, culture: str | None = None) -> list[Passage
         distance = p.get("score_distance")
         if distance is not None and distance > settings.rag_distance_max:
             continue  # extrait trop éloigné : il risque d'induire le modèle en erreur
+        extrait = " ".join(str(p.get("contenu") or "").split())
+        if any(extrait == deja.extrait for deja in passages):
+            continue  # même morceau indexé deux fois : on ne le garde qu'une fois
         page = p.get("page")
         passages.append(Passage(
             source=str(p.get("source") or "document"),
             page=page if isinstance(page, int) else None,
-            extrait=" ".join(str(p.get("contenu") or "").split()),  # espaces et retours à la ligne nettoyés
+            extrait=extrait,  # espaces et retours à la ligne nettoyés
             distance=distance,
         ))
     return passages

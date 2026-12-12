@@ -160,13 +160,16 @@ def _documents(passages, langue: str) -> str:
 
 
 def ligne_sources(passages, langue: str) -> str:
-    """Liste numérotée des documents consultés, ajoutée à la fin de la réponse.
-    Les numéros [1], [2]… sont ceux que le modèle peut citer dans ses conseils."""
+    """Documents consultés, ajoutés à la fin de la réponse : une ligne par document et par page,
+    avec les numéros [1], [2]… que le modèle peut citer dans ses conseils."""
     if not passages:
         return ""
     t = TITRES.get(langue, TITRES["fr"])
-    lignes = [f"[{i}] {p.source}" + (f" ({t['page']} {p.page})" if p.page else "")
-              for i, p in enumerate(passages, start=1)]
+    groupes: dict[str, list[int]] = {}
+    for i, p in enumerate(passages, start=1):
+        nom = p.source + (f" ({t['page']} {p.page})" if p.page else "")
+        groupes.setdefault(nom, []).append(i)
+    lignes = ["".join(f"[{i}]" for i in numeros) + f" {nom}" for nom, numeros in groupes.items()]
     return t["sources"] + " :\n" + "\n".join(lignes)
 
 
