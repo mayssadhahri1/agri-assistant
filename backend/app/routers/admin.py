@@ -2,13 +2,13 @@
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, ExpertValidation, Feedback, Message, Parcelle, Photo, User
+from ..models import AgentTrace, Conversation, Document, ExpertValidation, Feedback, Message, Parcelle, Photo, User
 from ..schemas import (
-    StatsAdmin, StatsComptes, StatsExpert, StatsParcelles, StatsPhotos, StatsQuestions, StatsSatisfaction, StatutCompte, UserOut,
+    MaladieFrequente, StatsAdmin, StatsAssistant, StatsComptes, StatsExpert, StatsOutil, StatsParcelles, StatsPhotos, StatsQuestions, StatsSatisfaction, StatutCompte, UserOut,
 )
 from ..security import require_roles
 from ..services.emails import notifier_client_decision
@@ -71,6 +71,28 @@ def valider_compte(user_id: int, taches: BackgroundTasks, db: Session = Depends(
     return _decider(db, admin, user_id, "valide", taches)
 
 
+def _changer_actif(db: Session, admin: User, user_id: int, actif: bool) -> User:
+    user = _get_user(db, user_id)
+    if user.id == admin.id or user.role == "admin":
+        raise HTTPException(status_code=400, detail="Impossible de désactiver un administrateur")
+    user.actif = actif
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.patch("/users/{user_id}/desactiver", response_model=UserOut)
+def desactiver_compte(user_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_requis)):
+    """F8 : bloque temporairement un compte (ses données sont gardées)."""
+    return _changer_actif(db, admin, user_id, False)
+
+
+@router.patch("/users/{user_id}/reactiver", response_model=UserOut)
+def reactiver_compte(user_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_requis)):
+    """F8 : débloque un compte désactivé."""
+    return _changer_actif(db, admin, user_id, True)
+
+
 @router.patch("/users/{user_id}/refuser", response_model=UserOut)
 def refuser_compte(user_id: int, taches: BackgroundTasks, db: Session = Depends(get_db),
                    admin: User = Depends(admin_requis)):
@@ -117,4 +139,37 @@ def statistiques(db: Session = Depends(get_db), admin: User = Depends(admin_requ
                            taux_qualite_ok=_pourcentage(nb_photos - nb_mauvaises, nb_photos)),
         satisfaction=StatsSatisfaction(nb_avis=nb_avis, taux_utile=_pourcentage(nb_utiles, nb_avis)),
         expert=StatsExpert(**_compter_par(db, ExpertValidation.statut)),
+        assistant=_stats_assistant(db, nb_questions, nb_reponses),
+        documents=db.scalar(select(func.count()).select_from(Document)),
+    )
+
+
+def _stats_assistant(db: Session, nb_questions: int, nb_reponses: int) -> StatsAssistant:
+    """F8 : temps de réponse, maladies les plus fréquentes, outils de l'agent."""
+    reponses = Message.role == "assistant"
+    moyenne, maximum = db.execute(
+        select(func.avg(Message.temps_reponse_ms), func.max(Message.temps_reponse_ms)).where(reponses)
+    ).one()
+    maladies = db.execute(
+        select(Message.diagnostic, func.count())
+        .where(reponses, Message.diagnostic.is_not(None))
+        .group_by(Message.diagnostic)
+        .order_by(func.count().desc())
+        .limit(5)
+    ).all()
+    outils = db.execute(
+        select(AgentTrace.outil, func.count(), func.sum(case((AgentTrace.succes.is_(False), 1), else_=0)),
+               func.avg(AgentTrace.duree_ms))
+        .group_by(AgentTrace.outil)
+    ).all()
+    ordre = ["historique", "meteo", "maladie", "rag", "vlm"]
+    return StatsAssistant(
+        temps_moyen_s=round(float(moyenne) / 1000, 1) if moyenne is not None else None,
+        temps_max_s=round(maximum / 1000, 1) if maximum is not None else None,
+        questions_sans_reponse=max(nb_questions - nb_reponses, 0),
+        maladies_frequentes=[MaladieFrequente(diagnostic=d, nombre=n) for d, n in maladies],
+        outils=sorted(
+            [StatsOutil(outil=o, appels=n, echecs=int(e or 0), duree_moyenne_ms=int(d) if d is not None else None)
+             for o, n, e, d in outils],
+            key=lambda x: ordre.index(x.outil) if x.outil in ordre else 99),
     )

@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
-from .routers import admin, assistant, auth, comptes, conversations, expert, parcelles
+from .routers import admin, assistant, auth, comptes, conversations, documents, expert, parcelles
 from .services.photos import UPLOAD_DIR
 
 # F2 : dossier du modèle d'embeddings du RAG (à mettre sur D: si le disque C: est plein)
@@ -33,6 +33,7 @@ app.include_router(parcelles.router)
 app.include_router(conversations.router)
 app.include_router(assistant.router)     # état de l'assistant IA (Ollama)
 app.include_router(expert.router)        # F7 : file de l'expert
+app.include_router(documents.router)     # F8 : gestion des documents du RAG
 
 # RAG : chargé seulement si chromadb / sentence-transformers sont installés,
 # pour que le reste de l'API démarre même sans ces bibliothèques lourdes.

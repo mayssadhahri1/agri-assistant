@@ -434,6 +434,44 @@ class StatsSatisfaction(BaseModel):
     taux_utile: float | None = None        # en %, None s'il n'y a aucun avis
 
 
+class DocumentOut(BaseModel):
+    """F8 : document de la base de connaissances."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    titre: str
+    fichier: str
+    type: str
+    culture: str | None = None
+    theme: str | None = None
+    langue: Langue | None = None
+    statut: Literal["en_attente", "indexe", "erreur"]
+    nb_chunks: int
+    uploaded_by: int | None = None
+    created_at: datetime
+
+
+class MaladieFrequente(BaseModel):
+    diagnostic: str
+    nombre: int
+
+
+class StatsOutil(BaseModel):
+    outil: str
+    appels: int
+    echecs: int
+    duree_moyenne_ms: int | None = None
+
+
+class StatsAssistant(BaseModel):
+    """F8 : qualité et fonctionnement de l'assistant."""
+    temps_moyen_s: float | None = None       # temps de réponse moyen du VLM
+    temps_max_s: float | None = None
+    questions_sans_reponse: int = 0          # Ollama arrêté, erreur…
+    maladies_frequentes: list[MaladieFrequente] = []
+    outils: list[StatsOutil] = []            # outils de l'agent (étape 9)
+
+
 class StatsExpert(BaseModel):
     en_attente: int = 0
     valide: int = 0
@@ -449,3 +487,5 @@ class StatsAdmin(BaseModel):
     photos: StatsPhotos
     satisfaction: StatsSatisfaction
     expert: StatsExpert = StatsExpert()
+    assistant: StatsAssistant = StatsAssistant()
+    documents: int = 0                       # documents dans la base de connaissances

@@ -588,3 +588,22 @@ Avant d'appeler le VLM, un **agent** lance des outils, dans cet ordre :
 
 **Tests :** `python test_etape10.py http://127.0.0.1:8001` — le test fabrique une question parlée avec
 edge-tts puis vérifie que Whisper la comprend ; la réponse lue est enregistrée dans `reponse_vocale_test.mp3`.
+
+## Étape 11 — Tableau de bord admin (F8)
+
+**Documents de la base de connaissances** (rôles admin et expert) :
+
+| Route | Rôle |
+|---|---|
+| `GET /documents` | liste (les PDF déjà dans `documents/agriculture` sont ajoutés automatiquement) |
+| `POST /documents` | ajouter un PDF (titre, culture, thème, langue) : il est indexé tout de suite |
+| `POST /documents/{id}/reindexer` | refaire l'indexation (sans doublons) |
+| `DELETE /documents/{id}` | supprimer le PDF et ses extraits dans ChromaDB |
+
+**Statistiques** (`GET /admin/stats`) : en plus des comptes, parcelles, questions, photos, satisfaction
+et file de l'expert, la partie `assistant` donne le **temps de réponse** (moyen, max), les **questions sans
+réponse**, les **5 maladies les plus fréquentes** et les **outils de l'agent** (appels, échecs, durée).
+
+**Comptes :** `PATCH /admin/users/{id}/desactiver` et `/reactiver` (un administrateur ne peut pas être désactivé).
+
+**Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape11.py http://127.0.0.1:8001`.

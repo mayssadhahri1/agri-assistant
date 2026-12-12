@@ -63,6 +63,7 @@ with engine.begin() as conn:
         conn.execute(text("ALTER TABLE message_sources ADD COLUMN source VARCHAR(255) NULL AFTER document_id"))
 print("Table de l'étape 8 prête (message_sources).")
 print("Table de l'étape 9 prête (agent_traces).")  # créée par create_all si absente
+print("Table de l'étape 11 prête (documents).")
 
 # --- 2. Compte administrateur ---
 with SessionLocal() as db:

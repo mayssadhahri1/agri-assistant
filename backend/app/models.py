@@ -173,3 +173,22 @@ class AgentTrace(Base):
     duree_ms: Mapped[int | None] = mapped_column(Integer)
     succes: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class Document(Base):
+    """F8 : un document de la base de connaissances (PDF indexé dans ChromaDB)."""
+
+    __tablename__ = "documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    titre: Mapped[str] = mapped_column(String(255))
+    fichier: Mapped[str] = mapped_column(String(255))       # nom du PDF dans documents/agriculture
+    type: Mapped[str] = mapped_column(Enum("pdf", "docx", "web"), default="pdf")
+    culture: Mapped[str | None] = mapped_column(String(50))
+    theme: Mapped[str | None] = mapped_column(String(100))
+    langue: Mapped[str | None] = mapped_column(Enum("fr", "ar"))
+    region: Mapped[str | None] = mapped_column(String(100))
+    statut: Mapped[str] = mapped_column(Enum("en_attente", "indexe", "erreur"), default="en_attente")
+    nb_chunks: Mapped[int] = mapped_column(Integer, default=0)   # nombre d'extraits dans ChromaDB
+    uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
