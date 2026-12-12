@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Conversation, ExpertValidation, Message, Parcelle, User
-from ..schemas import AvisDetail, DecisionExpert, DossierExpert, StatutExpert
+from ..schemas import AvisDetail, DecisionExpert, DossierExpert
 from ..security import require_roles
 from .conversations import message_out
 
@@ -56,7 +56,9 @@ def _get_dossier(db: Session, dossier_id: int) -> ExpertValidation:
 
 @router.get("/dossiers", response_model=list[DossierExpert])
 def lister_dossiers(
-    statut: StatutExpert | Literal["tous"] = Query(default="en_attente", description="« tous » = tous les dossiers"),
+    # Une seule liste pour que Swagger affiche aussi « tous » dans le menu
+    statut: Literal["en_attente", "valide", "corrige", "rejete", "tous"] = Query(
+        default="en_attente", description="« tous » = tous les dossiers"),
     db: Session = Depends(get_db),
     expert: User = Depends(expert_requis),
 ):
