@@ -120,8 +120,11 @@ CREATE TABLE IF NOT EXISTS expert_validations (
   message_id   INT NOT NULL,
   expert_id    INT NULL,
   statut       ENUM('en_attente','valide','corrige','rejete') NOT NULL DEFAULT 'en_attente',
+  motif        ENUM('confiance_basse','avis_negatif') NULL,
   correction   TEXT NULL,
+  traite_le    DATETIME NULL,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_validation_message (message_id),
   FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
   FOREIGN KEY (expert_id)  REFERENCES users(id)    ON DELETE SET NULL
 ) ENGINE=InnoDB;

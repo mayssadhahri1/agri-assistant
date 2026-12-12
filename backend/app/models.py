@@ -77,6 +77,13 @@ class Message(Base):
     photos: Mapped[list["Photo"]] = relationship(
         back_populates="message", order_by="Photo.id", cascade="all, delete-orphan", passive_deletes=True
     )
+    # F7 : avis de l'agriculteur et vérification par un expert (pour les réponses de l'assistant)
+    feedbacks: Mapped[list["Feedback"]] = relationship(
+        order_by="Feedback.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+    validation: Mapped["ExpertValidation | None"] = relationship(
+        back_populates="message", uselist=False, cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class Photo(Base):
@@ -102,3 +109,27 @@ class Feedback(Base):
     utile: Mapped[bool] = mapped_column(Boolean)
     commentaire: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+# Statuts d'un dossier envoyé à l'expert
+STATUTS_EXPERT = ("en_attente", "valide", "corrige", "rejete")
+# Pourquoi la réponse est envoyée à l'expert
+MOTIFS_EXPERT = ("confiance_basse", "avis_negatif")
+
+
+class ExpertValidation(Base):
+    """F7 : une réponse de l'assistant à vérifier par un expert (table expert_validations)."""
+
+    __tablename__ = "expert_validations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), unique=True)
+    expert_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    statut: Mapped[str] = mapped_column(Enum(*STATUTS_EXPERT), default="en_attente")
+    motif: Mapped[str | None] = mapped_column(Enum(*MOTIFS_EXPERT))
+    correction: Mapped[str | None] = mapped_column(Text)        # réponse corrigée ou commentaire de l'expert
+    traite_le: Mapped[datetime | None] = mapped_column(DateTime)  # date de la décision de l'expert
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    message: Mapped[Message] = relationship(back_populates="validation")
+    expert: Mapped[User | None] = relationship()

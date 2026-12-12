@@ -503,3 +503,25 @@ enregistrée dans l'historique avec `diagnostic`, `confiance` et `temps_reponse_
 - Réglages dans `.env` : `OLLAMA_URL`, `VLM_MODELE`, `VLM_TIMEOUT_S`.
 - Tester sans modèle : `python faux_ollama.py` (imite Ollama), puis `python test_etape6.py`.
 
+## Étape 7 — Avis de l'agriculteur et vérification par un expert (F7)
+
+**Idée :** une réponse de l'assistant part dans la **file de l'expert** quand
+- sa confiance est sous `SEUIL_CONFIANCE` (0,5) → motif `confiance_basse` ;
+- ou l'agriculteur dit qu'elle ne l'a **pas aidé** → motif `avis_negatif`.
+
+L'expert la **valide**, la **corrige** (avec la bonne réponse) ou la **rejette**.
+L'agriculteur voit le résultat dans sa conversation (`verification` dans chaque réponse).
+
+| Route | Qui | Rôle |
+|---|---|---|
+| `POST /conversations/{id}/messages/{message_id}/avis` | agriculteur | `{"utile": false, "commentaire": "..."}` (un avis par réponse, modifiable) |
+| `GET /expert/dossiers?statut=en_attente` | expert, admin | file de l'expert (`tous` = tous les dossiers) |
+| `GET /expert/dossiers/{id}` | expert, admin | question + photos, réponse, avis, culture |
+| `PATCH /expert/dossiers/{id}` | expert, admin | `{"decision": "corrige", "correction": "..."}` (`valide`, `corrige`, `rejete`) |
+
+`GET /admin/stats` donne aussi le nombre de dossiers par statut (`expert`).
+
+**Mise à jour de la base :** relancer `python creer_admin.py` (crée `feedbacks` et
+`expert_validations`, ajoute les colonnes `motif` et `traite_le`).
+
+**Tests :** `python test_etape7.py http://127.0.0.1:8001` (22 tests, Ollama doit tourner).

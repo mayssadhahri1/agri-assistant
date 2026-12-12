@@ -4,8 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, Message, Parcelle, Photo, User
+from ..models import Conversation, ExpertValidation, Feedback, Message, Parcelle, Photo, User
 from ..schemas import (
+    AvisIn,
+    AvisOut,
     ConversationDetail,
     ConversationIn,
     ConversationOut,
@@ -13,8 +15,10 @@ from ..schemas import (
     PhotoOut,
     ProblemePhoto,
     QuestionOut,
+    VerificationOut,
 )
 from ..security import get_current_user
+from ..services.expert import confiance_trop_basse, envoyer_a_expert
 from ..services.langue import detecter_langue
 from ..services.photos import (
     MAX_PHOTOS,
@@ -35,7 +39,22 @@ def photo_out(photo: Photo) -> PhotoOut:
     return PhotoOut(id=photo.id, url=f"/uploads/{photo.chemin}", qualite_ok=photo.qualite_ok)
 
 
+def verification_out(dossier: ExpertValidation | None) -> VerificationOut | None:
+    if dossier is None:
+        return None
+    return VerificationOut(
+        statut=dossier.statut,
+        motif=dossier.motif,
+        correction=dossier.correction,
+        expert_nom=dossier.expert.nom if dossier.expert else None,
+        traite_le=dossier.traite_le,
+    )
+
+
 def message_out(message: Message) -> MessageOut:
+    # Avis de l'agriculteur propriétaire de la conversation (un seul par réponse)
+    avis = next((f for f in message.feedbacks if f.user_id == message.conversation.user_id), None) \
+        if message.role == "assistant" else None
     return MessageOut(
         id=message.id,
         conversation_id=message.conversation_id,
@@ -46,6 +65,8 @@ def message_out(message: Message) -> MessageOut:
         confiance=message.confiance,
         created_at=message.created_at,
         photos=[photo_out(p) for p in message.photos],
+        avis_utile=avis.utile if avis else None,
+        verification=verification_out(message.validation),
     )
 
 
@@ -201,7 +222,57 @@ async def poser_question(
         temps_reponse_ms=resultat.temps_ms,
     )
     db.add(reponse)
+    db.flush()  # pour obtenir reponse.id
+    # F7 : réponse peu sûre -> elle part directement dans la file de l'expert
+    if confiance_trop_basse(resultat.confiance):
+        envoyer_a_expert(db, reponse, "confiance_basse")
     db.commit()
     db.refresh(reponse)
     return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
                        reponse=message_out(reponse))
+
+
+# ---------- F7 : avis de l'agriculteur ----------
+@router.post(
+    "/{conversation_id}/messages/{message_id}/avis",
+    response_model=AvisOut,
+    summary="Donner son avis sur une réponse de l'assistant (utile / pas utile)",
+)
+def donner_avis(
+    conversation_id: int,
+    message_id: int,
+    data: AvisIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Un seul avis par réponse : un nouvel envoi remplace l'ancien.
+    Si la réponse n'a pas aidé (utile = false), elle est envoyée à un expert."""
+    conv = db.get(Conversation, conversation_id)
+    if not conv or conv.user_id != user.id:  # seul l'agriculteur de la conversation donne son avis
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation introuvable")
+    message = db.get(Message, message_id)
+    if not message or message.conversation_id != conv.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message introuvable")
+    if message.role != "assistant":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "On ne peut donner un avis que sur une réponse de l'assistant")
+
+    avis = db.scalar(select(Feedback).where(Feedback.message_id == message.id, Feedback.user_id == user.id))
+    if avis is None:
+        avis = Feedback(message_id=message.id, user_id=user.id, utile=data.utile, commentaire=data.commentaire)
+        db.add(avis)
+    else:
+        avis.utile, avis.commentaire = data.utile, data.commentaire
+
+    if not data.utile:
+        envoyer_a_expert(db, message, "avis_negatif")
+    db.commit()
+    db.refresh(avis)
+    db.refresh(message)
+    dossier = message.validation
+    return AvisOut(
+        message_id=message.id,
+        utile=avis.utile,
+        commentaire=avis.commentaire,
+        created_at=avis.created_at,
+        envoye_a_expert=dossier is not None and dossier.statut == "en_attente",
+    )

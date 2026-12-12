@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 Role = Literal["agriculteur", "expert", "admin"]
 Langue = Literal["fr", "ar"]
 StatutCompte = Literal["en_attente", "valide", "refuse"]
+StatutExpert = Literal["en_attente", "valide", "corrige", "rejete"]
+MotifExpert = Literal["confiance_basse", "avis_negatif"]
 
 # Rôles qu'on peut choisir dans le formulaire d'inscription.
 # "admin" n'est jamais autorisé ici (à créer à la main en base).
@@ -174,6 +176,15 @@ class PhotoOut(BaseModel):
     qualite_ok: bool | None = None
 
 
+class VerificationOut(BaseModel):
+    """Ce que l'agriculteur voit de la vérification par l'expert."""
+    statut: StatutExpert
+    motif: MotifExpert | None = None
+    correction: str | None = None
+    expert_nom: str | None = None
+    traite_le: datetime | None = None
+
+
 class MessageOut(BaseModel):
     id: int
     conversation_id: int
@@ -184,6 +195,8 @@ class MessageOut(BaseModel):
     confiance: float | None = None
     created_at: datetime
     photos: list[PhotoOut] = []
+    avis_utile: bool | None = None                 # F7 : avis de l'agriculteur (réponses seulement)
+    verification: VerificationOut | None = None    # F7 : vérification par un expert
 
 
 class ProblemePhoto(BaseModel):
@@ -213,6 +226,64 @@ class QuestionOut(BaseModel):
     photos_a_reprendre: list[ProblemePhoto] = []
     reponse: MessageOut | None = None            # réponse de l'assistant (VLM)
     assistant_erreur: str | None = None          # si l'assistant n'a pas pu répondre
+
+
+# =====================================================================
+#  F7 : avis de l'agriculteur et vérification par un expert
+# =====================================================================
+class AvisIn(BaseModel):
+    utile: bool = Field(description="true = la réponse m'a aidé, false = elle ne m'a pas aidé")
+    commentaire: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("commentaire", mode="before")
+    @classmethod
+    def nettoyer(cls, v):
+        if isinstance(v, str):
+            return v.strip() or None
+        return v
+
+
+class AvisOut(BaseModel):
+    message_id: int
+    utile: bool
+    commentaire: str | None = None
+    created_at: datetime
+    envoye_a_expert: bool        # la réponse est dans la file de l'expert
+
+
+class AvisDetail(BaseModel):
+    utile: bool
+    commentaire: str | None = None
+    created_at: datetime
+
+
+class DecisionExpert(BaseModel):
+    decision: Literal["valide", "corrige", "rejete"]
+    correction: str | None = Field(default=None, max_length=3000,
+                                   description="Obligatoire si la décision est « corrige »")
+
+    @model_validator(mode="after")
+    def correction_obligatoire(self):
+        if self.correction is not None:
+            self.correction = self.correction.strip() or None
+        if self.decision == "corrige" and not self.correction:
+            raise ValueError("La correction est obligatoire quand la décision est « corrige »")
+        return self
+
+
+class DossierExpert(BaseModel):
+    """Une réponse de l'assistant à vérifier, avec la question et l'avis de l'agriculteur."""
+    id: int
+    statut: StatutExpert
+    motif: MotifExpert | None = None
+    created_at: datetime
+    culture: str | None = None             # culture de la parcelle liée
+    question: MessageOut | None = None     # question de l'agriculteur (avec ses photos)
+    reponse: MessageOut                    # réponse de l'assistant
+    avis: list[AvisDetail] = []
+    correction: str | None = None
+    expert_nom: str | None = None
+    traite_le: datetime | None = None
 
 
 class EtatAssistant(BaseModel):
@@ -310,6 +381,13 @@ class StatsSatisfaction(BaseModel):
     taux_utile: float | None = None        # en %, None s'il n'y a aucun avis
 
 
+class StatsExpert(BaseModel):
+    en_attente: int = 0
+    valide: int = 0
+    corrige: int = 0
+    rejete: int = 0
+
+
 class StatsAdmin(BaseModel):
     comptes: StatsComptes
     parcelles: StatsParcelles
@@ -317,3 +395,4 @@ class StatsAdmin(BaseModel):
     questions: StatsQuestions
     photos: StatsPhotos
     satisfaction: StatsSatisfaction
+    expert: StatsExpert = StatsExpert()

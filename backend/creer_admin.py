@@ -5,13 +5,14 @@
 
 1. Ajoute les colonnes statut / valide_par / valide_le à la table users (si absentes).
    Les comptes qui existaient déjà sont marqués "valide" pour ne pas les bloquer.
+   Crée les tables manquantes (feedbacks, expert_validations…) et leurs nouvelles colonnes.
 2. Crée le compte administrateur (ou le remet admin + validé s'il existe déjà).
 """
 import sys
 
 from sqlalchemy import inspect, select, text
 
-from app.database import SessionLocal, engine
+from app.database import Base, SessionLocal, engine
 from app.models import User
 from app.security import hash_password
 
@@ -33,6 +34,24 @@ with engine.begin() as conn:
         conn.execute(text("ALTER TABLE users ADD COLUMN valide_par INT NULL AFTER statut"))
     if "valide_le" not in colonnes:
         conn.execute(text("ALTER TABLE users ADD COLUMN valide_le DATETIME NULL AFTER valide_par"))
+
+# Tables manquantes (ex. feedbacks, expert_validations pour l'étape 7)
+Base.metadata.create_all(engine)
+
+# Colonnes ajoutées à expert_validations à l'étape 7 (si la table venait de schema.sql)
+colonnes = {c["name"] for c in inspect(engine).get_columns("expert_validations")}
+with engine.begin() as conn:
+    if "motif" not in colonnes:
+        conn.execute(text("ALTER TABLE expert_validations ADD COLUMN motif "
+                          "ENUM('confiance_basse','avis_negatif') NULL AFTER statut"))
+    if "traite_le" not in colonnes:
+        conn.execute(text("ALTER TABLE expert_validations ADD COLUMN traite_le DATETIME NULL AFTER correction"))
+    # Une seule vérification par réponse : index unique sur message_id
+    deja_unique = any(i.get("unique") and i["column_names"] == ["message_id"]
+                      for i in inspect(engine).get_indexes("expert_validations"))
+    if not deja_unique:
+        conn.execute(text("ALTER TABLE expert_validations ADD UNIQUE KEY uq_validation_message (message_id)"))
+print("Tables de l'étape 7 prêtes (feedbacks, expert_validations).")
 
 # --- 2. Compte administrateur ---
 with SessionLocal() as db:

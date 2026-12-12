@@ -6,9 +6,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, Feedback, Message, Parcelle, Photo, User
+from ..models import Conversation, ExpertValidation, Feedback, Message, Parcelle, Photo, User
 from ..schemas import (
-    StatsAdmin, StatsComptes, StatsParcelles, StatsPhotos, StatsQuestions, StatsSatisfaction, StatutCompte, UserOut,
+    StatsAdmin, StatsComptes, StatsExpert, StatsParcelles, StatsPhotos, StatsQuestions, StatsSatisfaction, StatutCompte, UserOut,
 )
 from ..security import require_roles
 from ..services.emails import notifier_client_decision
@@ -116,4 +116,5 @@ def statistiques(db: Session = Depends(get_db), admin: User = Depends(admin_requ
         photos=StatsPhotos(total=nb_photos, a_reprendre=nb_mauvaises,
                            taux_qualite_ok=_pourcentage(nb_photos - nb_mauvaises, nb_photos)),
         satisfaction=StatsSatisfaction(nb_avis=nb_avis, taux_utile=_pourcentage(nb_utiles, nb_avis)),
+        expert=StatsExpert(**_compter_par(db, ExpertValidation.statut)),
     )
