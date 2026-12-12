@@ -2,15 +2,17 @@
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import AgentTrace, Conversation, Document, ExpertValidation, Feedback, Message, Parcelle, Photo, User
 from ..schemas import (
+    CompteCreeParAdmin,
     MaladieFrequente, StatsAdmin, StatsAssistant, StatsComptes, StatsExpert, StatsOutil, StatsParcelles, StatsPhotos, StatsQuestions, StatsSatisfaction, StatutCompte, UserOut,
 )
-from ..security import require_roles
+from ..security import hash_password, require_roles
 from ..services.emails import notifier_client_decision
 
 # Toutes les routes de ce fichier exigent un token d'un compte "admin"
@@ -57,6 +59,26 @@ def lister_comptes(
     if statut:
         query = query.where(User.statut == statut)
     return db.scalars(query).all()
+
+
+@router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def creer_compte(data: CompteCreeParAdmin, db: Session = Depends(get_db), admin: User = Depends(admin_requis)):
+    """F6 : l'admin crée un compte déjà validé (le plus souvent un **expert**)."""
+    conditions = [User.email == data.email] if data.email else []
+    if data.telephone:
+        conditions.append(User.telephone == data.telephone)
+    if db.scalar(select(User).where(or_(*conditions))):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email ou téléphone déjà utilisé")
+    user = User(nom=data.nom, email=data.email, telephone=data.telephone, password_hash=hash_password(data.password),
+                role=data.role, langue=data.langue, statut="valide", valide_par=admin.id, valide_le=datetime.now())
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email ou téléphone déjà utilisé")
+    db.refresh(user)
+    return user
 
 
 @router.get("/users/{user_id}", response_model=UserOut)

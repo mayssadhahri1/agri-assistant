@@ -143,3 +143,17 @@ CREATE TABLE IF NOT EXISTS agent_traces (
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- ---------- F5 : journal des traitements de la parcelle ----------
+CREATE TABLE IF NOT EXISTS traitements (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  parcelle_id  INT NOT NULL,
+  date         DATE NOT NULL,
+  type         ENUM('engrais','fongicide','insecticide','herbicide','irrigation','taille','recolte','autre') NOT NULL,
+  produit      VARCHAR(150) NULL,
+  quantite     VARCHAR(100) NULL,
+  notes        TEXT NULL,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (parcelle_id),
+  FOREIGN KEY (parcelle_id) REFERENCES parcelles(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

@@ -4,9 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, Parcelle, User
+from ..models import Conversation, Parcelle, Traitement, User
 from ..schemas import (
     ConversationDetail, Culture, JourMeteo, MeteoParcelleOut, ParcelleIn, ParcelleOut, ParcelleUpdate, RisqueOut,
+    TraitementIn, TraitementOut,
 )
 from ..security import get_current_user
 from ..services.maladies import evaluer_risques
@@ -116,3 +117,36 @@ async def meteo_parcelle(parcelle_id: int, user: User = Depends(get_current_user
         conseils=conseils_traitement(meteo),
         risques=[RisqueOut(**r.__dict__) for r in evaluer_risques(parcelle.culture, meteo)],
     )
+
+
+# ---------- F5 : journal des traitements de la parcelle ----------
+@router.get("/{parcelle_id}/traitements", response_model=list[TraitementOut])
+def lister_traitements(parcelle_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Les traitements et travaux faits sur la parcelle (les plus récents d'abord)."""
+    parcelle = get_parcelle_autorisee(parcelle_id, user, db)
+    return db.scalars(select(Traitement).where(Traitement.parcelle_id == parcelle.id)
+                      .order_by(Traitement.date.desc(), Traitement.id.desc())).all()
+
+
+@router.post("/{parcelle_id}/traitements", response_model=TraitementOut, status_code=status.HTTP_201_CREATED)
+def ajouter_traitement(parcelle_id: int, data: TraitementIn, user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """Noter un traitement (engrais, fongicide, irrigation, taille…). L'assistant s'en sert ensuite."""
+    parcelle = get_parcelle_autorisee(parcelle_id, user, db)
+    traitement = Traitement(parcelle_id=parcelle.id, **data.model_dump())
+    db.add(traitement)
+    db.commit()
+    db.refresh(traitement)
+    return traitement
+
+
+@router.delete("/{parcelle_id}/traitements/{traitement_id}", status_code=status.HTTP_204_NO_CONTENT)
+def supprimer_traitement(parcelle_id: int, traitement_id: int, user: User = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    parcelle = get_parcelle_autorisee(parcelle_id, user, db)
+    traitement = db.get(Traitement, traitement_id)
+    if not traitement or traitement.parcelle_id != parcelle.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Traitement introuvable")
+    db.delete(traitement)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

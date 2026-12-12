@@ -607,3 +607,18 @@ réponse**, les **5 maladies les plus fréquentes** et les **outils de l'agent**
 **Comptes :** `PATCH /admin/users/{id}/desactiver` et `/reactiver` (un administrateur ne peut pas être désactivé).
 
 **Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape11.py http://127.0.0.1:8001`.
+
+## Étape 12 — Journal des traitements (F5) et comptes créés par l'admin (F6)
+
+| Route | Qui | Rôle |
+|---|---|---|
+| `GET /parcelles/{id}/traitements` | agriculteur | journal de la parcelle (le plus récent d'abord) |
+| `POST /parcelles/{id}/traitements` | agriculteur | `{"date": "2026-11-28", "type": "fongicide", "produit": "bouillie bordelaise", "quantite": "2 kg"}` |
+| `DELETE /parcelles/{id}/traitements/{traitement_id}` | agriculteur | supprimer une ligne |
+| `POST /admin/users` | admin | créer un compte **déjà validé** (expert par défaut) |
+
+Types : `engrais`, `fongicide`, `insecticide`, `herbicide`, `irrigation`, `taille`, `recolte`, `autre`.
+L'outil `historique` de l'agent donne au modèle les 5 derniers traitements et les derniers diagnostics,
+avec « il y a N jours » (ex. « fongicide il y a 14 jours » → l'assistant en tient compte).
+
+**Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape12.py http://127.0.0.1:8001` (15 tests).

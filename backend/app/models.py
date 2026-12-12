@@ -192,3 +192,21 @@ class Document(Base):
     nb_chunks: Mapped[int] = mapped_column(Integer, default=0)   # nombre d'extraits dans ChromaDB
     uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+TYPES_TRAITEMENT = ("engrais", "fongicide", "insecticide", "herbicide", "irrigation", "taille", "recolte", "autre")
+
+
+class Traitement(Base):
+    """F5 : un travail ou un traitement fait sur une parcelle (journal de la parcelle)."""
+
+    __tablename__ = "traitements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parcelle_id: Mapped[int] = mapped_column(ForeignKey("parcelles.id", ondelete="CASCADE"), index=True)
+    date: Mapped[date] = mapped_column(Date)
+    type: Mapped[str] = mapped_column(Enum(*TYPES_TRAITEMENT))
+    produit: Mapped[str | None] = mapped_column(String(150))   # ex. « bouillie bordelaise »
+    quantite: Mapped[str | None] = mapped_column(String(100))  # texte libre, noté par l'agriculteur
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

@@ -89,6 +89,17 @@ class UserCreate(BaseModel):
         return self
 
 
+class CompteCreeParAdmin(UserCreate):
+    """F6 : l'admin crée directement un compte (expert, agriculteur ou admin), déjà validé."""
+    role: Role = "expert"
+
+    @model_validator(mode="after")
+    def check_contact_and_role(self):   # remplace la règle de l'inscription : tous les rôles sont permis
+        if not self.email and not self.telephone:
+            raise ValueError("Renseignez au moins un email ou un téléphone")
+        return self
+
+
 class ProfilUpdate(BaseModel):
     """PATCH /auth/me : seuls les champs envoyés sont modifiés."""
 
@@ -470,6 +481,43 @@ class StatsAssistant(BaseModel):
     questions_sans_reponse: int = 0          # Ollama arrêté, erreur…
     maladies_frequentes: list[MaladieFrequente] = []
     outils: list[StatsOutil] = []            # outils de l'agent (étape 9)
+
+
+TypeTraitement = Literal["engrais", "fongicide", "insecticide", "herbicide", "irrigation", "taille", "recolte", "autre"]
+
+
+class TraitementIn(BaseModel):
+    """F5 : ce que l'agriculteur a fait sur sa parcelle."""
+    date: date
+    type: TypeTraitement
+    produit: str | None = Field(default=None, max_length=150)
+    quantite: str | None = Field(default=None, max_length=100, description="Texte libre, ex. « 2 kg »")
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("date")
+    @classmethod
+    def pas_dans_le_futur(cls, v):
+        if v > date.today():
+            raise ValueError("La date ne peut pas être dans le futur")
+        return v
+
+    @field_validator("produit", "quantite", "notes", mode="before")
+    @classmethod
+    def vide_en_none(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
+
+
+class TraitementOut(TraitementIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    parcelle_id: int
+    created_at: datetime
+
+    @field_validator("date")
+    @classmethod
+    def pas_dans_le_futur(cls, v):   # pas de contrôle à la lecture
+        return v
 
 
 class StatsExpert(BaseModel):

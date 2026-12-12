@@ -64,6 +64,7 @@ with engine.begin() as conn:
 print("Table de l'étape 8 prête (message_sources).")
 print("Table de l'étape 9 prête (agent_traces).")  # créée par create_all si absente
 print("Table de l'étape 11 prête (documents).")
+print("Table de l'étape 12 prête (traitements).")
 
 # --- 2. Compte administrateur ---
 with SessionLocal() as db:
