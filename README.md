@@ -724,6 +724,7 @@ docker compose --profile https up -d   # + HTTPS automatique (Caddy, Let's Encry
 | `ollama` + `ollama-modele` | serveur du VLM + téléchargement du modèle au 1er démarrage |
 | `api` | FastAPI ; au démarrage : attente de la base, `creer_admin.py`, puis uvicorn |
 | `caddy` (profil `https`) | HTTPS automatique devant l'API (réponses en direct comprises) |
+| `dashboard` | dashboard web (nginx) sur http://localhost:8080, `/api` envoyé vers `api` |
 
 Volumes : base, modèles Ollama, photos, documents, ChromaDB, modèles Hugging Face.
 
@@ -735,3 +736,51 @@ Le code marche avec les deux (et SQLite pour les tests) : il suffit de changer `
 
 `creer_admin.py` crée toutes les tables sur n'importe quelle base ; les mises à jour des anciennes bases
 ne s'appliquent qu'à MySQL. Les types ENUM ont un nom (obligatoire pour PostgreSQL).
+
+## Dashboard web — administrateur et expert (F6, F7, F8)
+
+Application web React (dossier `dashboard/`) pour l'administrateur et l'expert agricole.
+Les agriculteurs, eux, utilisent l'application mobile.
+
+| Page | Qui | Ce qu'on y fait |
+|---|---|---|
+| Tableau de bord | admin | indicateurs (comptes, questions, satisfaction, temps de réponse), **chaîne de l'agent** (appels, échecs, durée de chaque outil LangGraph), diagnostics fréquents, langues, photos, parcelles, état du système (Ollama, VLM, RAG, voix, modèle de maladies) |
+| Comptes | admin | valider / refuser les inscriptions, désactiver / réactiver, créer un compte (expert par défaut), recherche |
+| File de l'expert | admin, expert | dossiers à vérifier (confiance basse ou réponse jugée pas utile) : question, photos, réponse, outils de l'agent, documents consultés, avis ; décision *valider*, *corriger* (texte obligatoire) ou *rejeter* |
+| Documents | admin, expert | ajouter un PDF / Word / une page web avec culture, saison, région, langue, thème ; modifier, réindexer, supprimer ; **tester la recherche** (hybride, sens, mots-clés) |
+
+Interface en **français et en arabe** (de droite à gauche), thème clair et sombre, adaptée au téléphone.
+Chaque graphique a une vue « Voir les chiffres » (tableau), les états ont toujours une icône et un texte.
+
+Technologies : React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Vitest.
+
+### Lancer en développement
+
+```powershell
+# 1) le backend (port 8000), dans un premier terminal
+cd backend
+.\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
+
+# 2) le dashboard, dans un second terminal (Node.js 20 ou plus)
+cd dashboard
+npm install
+npm run dev          # http://localhost:5173  (connexion : admin@agri.tn / Admin1234)
+```
+
+Vite envoie `/api/...` vers le backend (pas de problème de CORS). Si le backend tourne sur un autre
+port : `$env:API_CIBLE="http://127.0.0.1:8001"; npm run dev`.
+
+### Tests et compilation
+
+```powershell
+cd dashboard
+npm test             # 16 tests Vitest (connexion, rôles, tableau de bord, comptes, expert, documents)
+npm run build        # vérification TypeScript + fichiers dans dist/
+```
+
+Les tests tournent aussi dans GitHub Actions (job « dashboard »).
+
+### Docker
+
+`docker compose up -d` lance aussi le service `dashboard` (nginx) : **http://localhost:8080**.
+nginx sert l'application et envoie `/api` vers le service `api`.

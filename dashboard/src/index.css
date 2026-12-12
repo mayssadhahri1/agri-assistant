@@ -1,0 +1,150 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans-arabic/400.css";
+@import "@fontsource/ibm-plex-sans-arabic/500.css";
+@import "@fontsource/ibm-plex-sans-arabic/600.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Palette : vert olive (actions), bleu de Sidi Bou Saïd (sélection, liens, focus), fond gris sauge.
+   Le menu latéral est sombre (vert presque noir) : c'est l'identité de l'application. */
+:root {
+  --fond: #f5f6f2;
+  --surface: #ffffff;
+  --surface-2: #f0f2ed;
+  --encre: #16201a;
+  --encre-2: #5a685e;
+  --encre-3: #8a968d;
+  --trait: #e2e6df;
+  --trait-fort: #cfd6cc;
+  --olive: #3f5f26;
+  --olive-fonce: #2f4a1c;
+  --olive-pale: #e8efdf;
+  --bleu: #1f5aa6;
+  --bleu-pale: #e6eef9;
+  --nav: #16211a;
+  --nav-2: #1f2d23;
+  --nav-texte: #b9c6b8;
+  --nav-actif: #e9f0e2;
+  --nav-accent: #a7c080;
+  /* états : toujours avec une icône et un texte */
+  --bon: #17803d;
+  --bon-pale: #e5f3ea;
+  --attention: #8f5b00;
+  --attention-pale: #fbf1dc;
+  --critique: #b42324;
+  --critique-pale: #fbe8e7;
+  /* séries des graphiques (palette validée, ordre fixe) */
+  --serie-1: #257de0;
+  --serie-2: #f47230;
+  --serie-3: #00b894;
+  --serie-4: #f2a600;
+  --ombre: 0 1px 2px rgb(22 32 26 / 0.04), 0 1px 1px rgb(22 32 26 / 0.03);
+  color-scheme: light;
+}
+
+.dark {
+  --fond: #111813;
+  --surface: #172019;
+  --surface-2: #1d2820;
+  --encre: #e7ede6;
+  --encre-2: #9eaca1;
+  --encre-3: #738077;
+  --trait: #263229;
+  --trait-fort: #34423a;
+  --olive: #a7c080;
+  --olive-fonce: #bfd49c;
+  --olive-pale: #233020;
+  --bleu: #7eaef0;
+  --bleu-pale: #1a2a3e;
+  --nav: #0c120e;
+  --nav-2: #151e18;
+  --nav-texte: #9eaca1;
+  --nav-actif: #e7ede6;
+  --nav-accent: #a7c080;
+  --bon: #4cc771;
+  --bon-pale: #15301e;
+  --attention: #f0b43c;
+  --attention-pale: #33280f;
+  --critique: #f07572;
+  --critique-pale: #3a1b1a;
+  --serie-1: #338ced;
+  --serie-2: #e76624;
+  --serie-3: #00a888;
+  --serie-4: #d28e05;
+  --ombre: none;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --color-fond: var(--fond);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-encre: var(--encre);
+  --color-encre-2: var(--encre-2);
+  --color-encre-3: var(--encre-3);
+  --color-trait: var(--trait);
+  --color-trait-fort: var(--trait-fort);
+  --color-olive: var(--olive);
+  --color-olive-fonce: var(--olive-fonce);
+  --color-olive-pale: var(--olive-pale);
+  --color-bleu: var(--bleu);
+  --color-bleu-pale: var(--bleu-pale);
+  --color-nav: var(--nav);
+  --color-nav-2: var(--nav-2);
+  --color-nav-texte: var(--nav-texte);
+  --color-nav-actif: var(--nav-actif);
+  --color-nav-accent: var(--nav-accent);
+  --color-bon: var(--bon);
+  --color-bon-pale: var(--bon-pale);
+  --color-attention: var(--attention);
+  --color-attention-pale: var(--attention-pale);
+  --color-critique: var(--critique);
+  --color-critique-pale: var(--critique-pale);
+  --shadow-panneau: var(--ombre);
+}
+
+html {
+  background: var(--fond);
+  color: var(--encre);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* L'arabe se lit mieux un peu plus grand */
+html[lang="ar"] {
+  font-size: 15.5px;
+}
+
+::selection {
+  background: var(--bleu-pale);
+}
+
+:focus-visible {
+  outline: 2px solid var(--bleu);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Chiffres alignés dans les tableaux et indicateurs */
+.chiffres {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fine barre de défilement dans le menu et les listes */
+.defilement {
+  scrollbar-width: thin;
+  scrollbar-color: var(--trait-fort) transparent;
+}

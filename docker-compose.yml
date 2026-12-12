@@ -68,6 +68,14 @@ services:
       - vectordb:/app/vector_db       # ChromaDB
       - hfcache:/data/hf_cache        # modèles téléchargés (embeddings, Whisper, maladies)
 
+  # Dashboard web (admin et expert) : http://localhost:8080
+  dashboard:
+    build: ./dashboard
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "8080:80"
+
   # HTTPS automatique (Let's Encrypt) devant l'API : docker compose --profile https up -d
   caddy:
     image: caddy:2
