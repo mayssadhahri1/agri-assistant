@@ -17,3 +17,4 @@ edge-tts
 python-docx
 rank-bm25
 langgraph
+psycopg[binary]

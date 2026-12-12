@@ -689,3 +689,49 @@ START ─► historique ─┬─► meteo ─┬─► maladie ─► rag ─�
 - HTTPS : à mettre au déploiement derrière un proxy (voir l'étape 16, Docker).
 
 **Tests :** `python test_etape15.py http://127.0.0.1:8001`.
+
+## Étape 16 — Tests automatiques (pytest), Docker et PostgreSQL
+
+### Tests pytest (sans serveur, sans base, sans Ollama)
+
+```powershell
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```
+
+**55 tests** dans `backend/tests/` : comptes, parcelles et traitements, météo, assistant (agent LangGraph,
+photos, langues, réponse en direct, cache, limites), expert, documents (PDF, Word, web, recherche hybride,
+filtres), voix, sécurité. Tout ce qui est externe est simulé (`tests/fakes/` : ChromaDB, embeddings,
+modèle de maladies, Whisper, voix ; Ollama et Open-Meteo dans `conftest.py`) ; base SQLite temporaire.
+Les mêmes tests tournent sur PostgreSQL : `TEST_DATABASE_URL=postgresql+psycopg://... pytest`.
+
+**GitHub Actions** (`.github/workflows/tests.yml`) : à chaque push / Pull Request, pytest sur SQLite
+**et** sur PostgreSQL, plus la vérification de `docker-compose.yml`.
+
+### Docker : tout le projet en une commande
+
+```bash
+cp .env.docker.example .env        # puis mettre de vrais mots de passe et une JWT_SECRET
+docker compose up -d               # PostgreSQL + Ollama (+ téléchargement du modèle) + API
+# API : http://localhost:8000/docs
+docker compose --profile https up -d   # + HTTPS automatique (Caddy, Let's Encrypt) avec DOMAINE=...
+```
+
+| Service | Rôle |
+|---|---|
+| `db` | PostgreSQL 16 (demandé par le cahier des charges) |
+| `ollama` + `ollama-modele` | serveur du VLM + téléchargement du modèle au 1er démarrage |
+| `api` | FastAPI ; au démarrage : attente de la base, `creer_admin.py`, puis uvicorn |
+| `caddy` (profil `https`) | HTTPS automatique devant l'API (réponses en direct comprises) |
+
+Volumes : base, modèles Ollama, photos, documents, ChromaDB, modèles Hugging Face.
+
+### PostgreSQL ou MySQL
+
+Le code marche avec les deux (et SQLite pour les tests) : il suffit de changer `DATABASE_URL`.
+- MySQL (XAMPP, en local) : `mysql+pymysql://root:@localhost:3307/agri_assistant?charset=utf8mb4`
+- PostgreSQL (Docker, cahier des charges) : `postgresql+psycopg://agri:mdp@localhost:5432/agri_assistant`
+
+`creer_admin.py` crée toutes les tables sur n'importe quelle base ; les mises à jour des anciennes bases
+ne s'appliquent qu'à MySQL. Les types ENUM ont un nom (obligatoire pour PostgreSQL).

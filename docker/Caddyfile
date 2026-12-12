@@ -1,0 +1,8 @@
+# HTTPS automatique (certificat Let's Encrypt) devant l'API.
+# DOMAINE=api.mon-domaine.tn dans .env ; « localhost » donne un certificat local de test.
+{$DOMAINE} {
+    encode gzip
+    reverse_proxy api:8000 {
+        flush_interval -1        # réponses en direct (Server-Sent Events) envoyées tout de suite
+    }
+}

@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import Boolean, Date, DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+# Les ENUM ont un nom : obligatoire pour PostgreSQL (MySQL l'ignore)
 from .database import Base
 
 
@@ -19,11 +20,11 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(150), unique=True)
     telephone: Mapped[str | None] = mapped_column(String(20), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[str] = mapped_column(Enum("agriculteur", "expert", "admin"), default="agriculteur")
-    langue: Mapped[str] = mapped_column(Enum("fr", "ar"), default="fr")
+    role: Mapped[str] = mapped_column(Enum("agriculteur", "expert", "admin", name="role_utilisateur"), default="agriculteur")
+    langue: Mapped[str] = mapped_column(Enum("fr", "ar", name="langue"), default="fr")
     actif: Mapped[bool] = mapped_column(Boolean, default=True)
     # Un compte créé par /auth/register attend la validation d'un administrateur
-    statut: Mapped[str] = mapped_column(Enum(*STATUTS_COMPTE), default="en_attente")
+    statut: Mapped[str] = mapped_column(Enum(*STATUTS_COMPTE, name="statut_compte"), default="en_attente")
     valide_par: Mapped[int | None] = mapped_column(Integer)      # id de l'admin qui a décidé
     valide_le: Mapped[datetime | None] = mapped_column(DateTime)  # date de la décision
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -38,7 +39,7 @@ class Parcelle(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     nom: Mapped[str] = mapped_column(String(100))
-    culture: Mapped[str] = mapped_column(Enum(*CULTURES))
+    culture: Mapped[str] = mapped_column(Enum(*CULTURES, name="culture"))
     surface_ha: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
@@ -65,9 +66,9 @@ class Message(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
-    role: Mapped[str] = mapped_column(Enum("user", "assistant"))
+    role: Mapped[str] = mapped_column(Enum("user", "assistant", name="role_message"))
     contenu: Mapped[str] = mapped_column(Text)
-    langue: Mapped[str | None] = mapped_column(Enum("fr", "ar"))
+    langue: Mapped[str | None] = mapped_column(Enum("fr", "ar", name="langue"))
     diagnostic: Mapped[str | None] = mapped_column(String(200))
     confiance: Mapped[float | None] = mapped_column(Float)
     temps_reponse_ms: Mapped[int | None] = mapped_column(Integer)
@@ -133,8 +134,8 @@ class ExpertValidation(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     message_id: Mapped[int] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), unique=True)
     expert_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    statut: Mapped[str] = mapped_column(Enum(*STATUTS_EXPERT), default="en_attente")
-    motif: Mapped[str | None] = mapped_column(Enum(*MOTIFS_EXPERT))
+    statut: Mapped[str] = mapped_column(Enum(*STATUTS_EXPERT, name="statut_expert"), default="en_attente")
+    motif: Mapped[str | None] = mapped_column(Enum(*MOTIFS_EXPERT, name="motif_expert"))
     correction: Mapped[str | None] = mapped_column(Text)        # réponse corrigée ou commentaire de l'expert
     traite_le: Mapped[datetime | None] = mapped_column(DateTime)  # date de la décision de l'expert
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -167,7 +168,7 @@ class AgentTrace(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     message_id: Mapped[int] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
     ordre: Mapped[int] = mapped_column(Integer)
-    outil: Mapped[str] = mapped_column(Enum(*OUTILS_AGENT))
+    outil: Mapped[str] = mapped_column(Enum(*OUTILS_AGENT, name="outil_agent"))
     entree: Mapped[str | None] = mapped_column(Text)
     sortie: Mapped[str | None] = mapped_column(Text)
     duree_ms: Mapped[int | None] = mapped_column(Integer)
@@ -183,13 +184,13 @@ class Document(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     titre: Mapped[str] = mapped_column(String(255))
     fichier: Mapped[str] = mapped_column(String(255))       # nom du fichier (documents/agriculture) ou adresse web
-    type: Mapped[str] = mapped_column(Enum("pdf", "docx", "web"), default="pdf")
+    type: Mapped[str] = mapped_column(Enum("pdf", "docx", "web", name="type_document"), default="pdf")
     culture: Mapped[str | None] = mapped_column(String(50))
     theme: Mapped[str | None] = mapped_column(String(100))
-    langue: Mapped[str | None] = mapped_column(Enum("fr", "ar"))
+    langue: Mapped[str | None] = mapped_column(Enum("fr", "ar", name="langue"))
     region: Mapped[str | None] = mapped_column(String(100))
     saison: Mapped[str | None] = mapped_column(String(20))      # printemps, ete, automne, hiver, toute_annee
-    statut: Mapped[str] = mapped_column(Enum("en_attente", "indexe", "erreur"), default="en_attente")
+    statut: Mapped[str] = mapped_column(Enum("en_attente", "indexe", "erreur", name="statut_document"), default="en_attente")
     nb_chunks: Mapped[int] = mapped_column(Integer, default=0)   # nombre d'extraits dans ChromaDB
     uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -206,7 +207,7 @@ class Traitement(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     parcelle_id: Mapped[int] = mapped_column(ForeignKey("parcelles.id", ondelete="CASCADE"), index=True)
     date: Mapped[date] = mapped_column(Date)
-    type: Mapped[str] = mapped_column(Enum(*TYPES_TRAITEMENT))
+    type: Mapped[str] = mapped_column(Enum(*TYPES_TRAITEMENT, name="type_traitement"))
     produit: Mapped[str | None] = mapped_column(String(150))   # ex. « bouillie bordelaise »
     quantite: Mapped[str | None] = mapped_column(String(100))  # texte libre, noté par l'agriculteur
     notes: Mapped[str | None] = mapped_column(Text)

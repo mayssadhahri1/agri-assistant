@@ -1,0 +1,93 @@
+# Tout le projet en une commande :  docker compose up -d
+# API : http://localhost:8000/docs   (HTTPS : docker compose --profile https up -d)
+name: agri-assistant
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: agri_assistant
+      POSTGRES_USER: agri
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agri_mdp_local}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agri -d agri_assistant"]
+      interval: 5s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    # Avec une carte graphique NVIDIA, décommenter :
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  # Télécharge le modèle VLM une fois (puis s'arrête)
+  ollama-modele:
+    image: ollama/ollama:latest
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["sh", "-c", "sleep 5 && ollama pull ${VLM_MODELE:-qwen3-vl:2b-instruct}"]
+    restart: "no"
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+psycopg://agri:${POSTGRES_PASSWORD:-agri_mdp_local}@db:5432/agri_assistant
+      OLLAMA_URL: http://ollama:11434
+      VLM_MODELE: ${VLM_MODELE:-qwen3-vl:2b-instruct}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ENVIRONNEMENT: ${ENVIRONNEMENT:-dev}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@agri.tn}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin1234}
+      CORS_ORIGINES: ${CORS_ORIGINES:-*}
+      HTTPS: ${HTTPS:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      HF_HOME: /data/hf_cache
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads:/app/uploads          # photos et lectures vocales
+      - documents:/app/documents      # PDF / Word de la base de connaissances
+      - vectordb:/app/vector_db       # ChromaDB
+      - hfcache:/data/hf_cache        # modèles téléchargés (embeddings, Whisper, maladies)
+
+  # HTTPS automatique (Let's Encrypt) devant l'API : docker compose --profile https up -d
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      DOMAINE: ${DOMAINE:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+volumes:
+  pgdata:
+  ollama:
+  uploads:
+  documents:
+  vectordb:
+  hfcache:
+  caddy:

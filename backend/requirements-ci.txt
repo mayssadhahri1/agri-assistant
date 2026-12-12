@@ -1,0 +1,20 @@
+# Dépendances légères pour les tests automatiques (GitHub Actions) :
+# les bibliothèques lourdes (torch, chromadb, whisper...) sont remplacées par tests/fakes.
+fastapi
+uvicorn
+sqlalchemy
+pydantic[email]
+pydantic-settings
+python-multipart
+bcrypt
+pyjwt
+pillow
+numpy
+pymupdf
+python-docx
+rank-bm25
+langgraph
+av
+pytest
+httpx
+psycopg[binary]

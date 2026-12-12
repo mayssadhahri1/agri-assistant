@@ -1,0 +1,11 @@
+.venv/
+venv/
+**/__pycache__/
+*.pyc
+.env
+uploads/
+emails_dev/
+vector_db/
+tests/
+reponse_vocale_test.mp3
+.pytest_cache/

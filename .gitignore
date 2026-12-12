@@ -8,3 +8,4 @@ uploads/
 .idea/
 emails_dev/
 reponse_vocale_test.mp3
+.pytest_cache/
