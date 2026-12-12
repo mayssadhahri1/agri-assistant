@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     meteo_timeout_s: int = 8
     meteo_jours: int = 3              # jours de prévision donnés à l'assistant
 
+    # --- Voix (cahier des charges F4) ---
+    whisper_modele: str = "small"     # tiny / base / small / medium : plus gros = plus juste mais plus lent
+    tts_voix_fr: str = "fr-FR-DeniseNeural"
+    tts_voix_ar: str = "ar-TN-HediNeural"   # voix tunisienne (ou ar-TN-ReemNeural)
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

@@ -243,6 +243,9 @@ class QuestionOut(BaseModel):
     photos_a_reprendre: list[ProblemePhoto] = []
     reponse: MessageOut | None = None            # réponse de l'assistant (VLM)
     assistant_erreur: str | None = None          # si l'assistant n'a pas pu répondre
+    transcription: str | None = None             # F4 : texte reconnu dans l'enregistrement vocal
+    langue_audio: str | None = None              # F4 : langue reconnue par Whisper
+    tunisien_latin: bool = False                 # F4 : question en tunisien écrit en lettres latines
 
 
 # =====================================================================
@@ -339,6 +342,8 @@ class EtatAssistant(BaseModel):
     rag: bool = False         # F2 : recherche dans les documents disponible ?
     rag_extraits: int = 0     # nombre d'extraits indexés dans ChromaDB
     rag_erreur: str | None = None
+    voix_entree: bool = False # F4 : faster-whisper installé (questions vocales)
+    voix_lecture: bool = False  # F4 : edge-tts installé (lecture des réponses)
 
 
 # =====================================================================

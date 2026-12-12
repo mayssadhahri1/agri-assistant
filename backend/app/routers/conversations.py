@@ -2,6 +2,7 @@ import time
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,9 +25,10 @@ from ..schemas import (
 from ..security import get_current_user
 from ..services.agent import Trace, lignes_agent, preparer
 from ..services.expert import confiance_trop_basse, envoyer_a_expert
-from ..services.langue import detecter_langue
+from ..services.langue import arabizi_vers_arabe, detecter_langue, est_arabizi
 from ..services.photos import (
     MAX_PHOTOS,
+    UPLOAD_DIR,
     PhotoInvalide,
     enregistrer_photo,
     ouvrir_image,
@@ -34,6 +36,9 @@ from ..services.photos import (
     verifier_qualite,
 )
 from ..services.vlm import VLMIndisponible, repondre
+from ..services.voix import (
+    EXTENSIONS_AUDIO, MAX_AUDIO_OCTETS, AudioInvalide, VoixIndisponible, synthetiser, texte_a_lire, transcrire,
+)
 from .parcelles import get_parcelle_autorisee
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
@@ -138,28 +143,18 @@ def supprimer_conversation(
 ):
     conv = get_conversation_autorisee(conversation_id, user, db)
     chemins = [p.chemin for m in conv.messages for p in m.photos]
+    # F4 : lectures vocales gardées sur le disque
+    chemins += [f"audio/reponse_{m.id}.mp3" for m in conv.messages if m.role == "assistant"]
     db.delete(conv)
     db.commit()
-    for chemin in chemins:  # supprime aussi les fichiers photo du disque
+    for chemin in chemins:  # supprime aussi les fichiers photo et audio du disque
         supprimer_fichier(chemin)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post(
-    "/{conversation_id}/messages",
-    response_model=QuestionOut,
-    status_code=status.HTTP_201_CREATED,
-    summary="Poser une question (texte + jusqu'à 3 photos)",
-)
-async def poser_question(
-    conversation_id: int,
-    question: str = Form(min_length=1, max_length=2000, description="Question de l'agriculteur (fr ou ar)"),
-    photos: list[UploadFile] = File(default=[], description="0 à 3 photos (JPEG, PNG, WEBP)"),
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    conv = get_conversation_autorisee(conversation_id, user, db)
-
+async def traiter_question(conv: Conversation, question: str, photos: list[UploadFile], db: Session) -> QuestionOut:
+    """Enregistre la question (+ photos), fait répondre l'agent, enregistre la réponse.
+    Utilisé pour les questions écrites et vocales (F4)."""
     photos = [p for p in photos if p.filename]  # Swagger envoie parfois un champ fichier vide
     if len(photos) > MAX_PHOTOS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{MAX_PHOTOS} photos maximum par question")
@@ -174,6 +169,7 @@ async def poser_question(
         images.append((upload.filename, image, verifier_qualite(image)))
 
     # 2) Enregistrer le message puis les photos
+    tunisien_latin = est_arabizi(question)   # F4 : « 3lech wra9 zitouna sfaret ? »
     message = Message(
         conversation_id=conv.id,
         role="user",
@@ -211,10 +207,14 @@ async def poser_question(
     prep = await run_in_threadpool(preparer, db, question.strip(), parcelle, message.id)
     passages = prep.passages
     debut_vlm = time.perf_counter()
+    question_vlm = question.strip()
+    if tunisien_latin:  # F4 : aide le modèle avec une translittération en lettres arabes
+        question_vlm += (f"\n(Question en dialecte tunisien écrit en lettres latines ; "
+                         f"en lettres arabes, approximativement : {arabizi_vers_arabe(question_vlm)})")
     try:
         resultat = await run_in_threadpool(
             repondre,
-            question.strip(),
+            question_vlm,
             message.langue or "fr",
             [image for _, image, _ in images],
             parcelle,
@@ -224,7 +224,7 @@ async def poser_question(
         )
     except VLMIndisponible as e:
         return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
-                           assistant_erreur=str(e))
+                           assistant_erreur=str(e), tunisien_latin=tunisien_latin)
 
     prep.traces.append(Trace("vlm", f"{len(images)} photo(s)", resultat.diagnostic or "réponse sans diagnostic",
                              resultat.temps_ms or int((time.perf_counter() - debut_vlm) * 1000)))
@@ -255,7 +255,92 @@ async def poser_question(
     db.commit()
     db.refresh(reponse)
     return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
-                       reponse=message_out(reponse))
+                       reponse=message_out(reponse), tunisien_latin=tunisien_latin)
+
+
+
+
+@router.post(
+    "/{conversation_id}/messages",
+    response_model=QuestionOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Poser une question (texte + jusqu'à 3 photos)",
+)
+async def poser_question(
+    conversation_id: int,
+    question: str = Form(min_length=1, max_length=2000,
+                         description="Question en français, en arabe ou en tunisien (lettres latines acceptées)"),
+    photos: list[UploadFile] = File(default=[], description="0 à 3 photos (JPEG, PNG, WEBP)"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    conv = get_conversation_autorisee(conversation_id, user, db)
+    return await traiter_question(conv, question, photos, db)
+
+
+# ---------- F4 : la voix ----------
+@router.post(
+    "/{conversation_id}/messages/vocal",
+    response_model=QuestionOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Poser une question à voix haute (enregistrement audio + jusqu'à 3 photos)",
+)
+async def poser_question_vocale(
+    conversation_id: int,
+    audio: UploadFile = File(description="Enregistrement de la question (mp3, wav, m4a, ogg, webm…), 10 Mo max"),
+    photos: list[UploadFile] = File(default=[], description="0 à 3 photos (JPEG, PNG, WEBP)"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Whisper transforme l'enregistrement en texte (français, arabe ou tunisien),
+    puis la question suit le même chemin qu'une question écrite."""
+    conv = get_conversation_autorisee(conversation_id, user, db)
+    extension = "." + (audio.filename or "").rsplit(".", 1)[-1].lower() if "." in (audio.filename or "") else ""
+    if extension not in EXTENSIONS_AUDIO:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Format audio non accepté : " + ", ".join(sorted(EXTENSIONS_AUDIO)))
+    octets = await audio.read()
+    if len(octets) > MAX_AUDIO_OCTETS:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Enregistrement trop long (10 Mo maximum)")
+    try:
+        trans = await run_in_threadpool(transcrire, octets)
+    except AudioInvalide as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+    except VoixIndisponible as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+    resultat = await traiter_question(conv, trans.texte[:2000], photos, db)
+    resultat.transcription, resultat.langue_audio = trans.texte, trans.langue
+    return resultat
+
+
+@router.get(
+    "/{conversation_id}/messages/{message_id}/audio",
+    response_class=FileResponse,
+    summary="Écouter une réponse de l'assistant (mp3)",
+    responses={200: {"content": {"audio/mpeg": {}}, "description": "Fichier mp3"}},
+)
+async def ecouter_reponse(
+    conversation_id: int,
+    message_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lecture vocale de la réponse (voix française ou tunisienne). Le mp3 est gardé pour les écoutes suivantes."""
+    conv = get_conversation_autorisee(conversation_id, user, db)
+    message = db.get(Message, message_id)
+    if not message or message.conversation_id != conv.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message introuvable")
+    if message.role != "assistant":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Seules les réponses de l'assistant peuvent être lues")
+    fichier = UPLOAD_DIR / "audio" / f"reponse_{message.id}.mp3"
+    if not fichier.exists():
+        try:
+            mp3 = await run_in_threadpool(synthetiser, texte_a_lire(message.contenu), message.langue or "fr")
+        except VoixIndisponible as e:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_bytes(mp3)
+    return FileResponse(fichier, media_type="audio/mpeg", filename=f"reponse_{message.id}.mp3")
 
 
 # ---------- F7 : avis de l'agriculteur ----------

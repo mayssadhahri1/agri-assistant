@@ -12,3 +12,5 @@ pillow
 sentence-transformers
 chromadb
 pymupdf
+faster-whisper
+edge-tts

@@ -567,3 +567,24 @@ Avant d'appeler le VLM, un **agent** lance des outils, dans cet ordre :
 - `GET /parcelles/{id}/meteo` : météo et risques d'une parcelle, sans poser de question.
 
 **Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape9.py http://127.0.0.1:8001`.
+
+## Étape 10 — La voix et le tunisien en lettres latines (F4)
+
+| Route | Rôle |
+|---|---|
+| `POST /conversations/{id}/messages/vocal` | question **parlée** (mp3, wav, m4a, ogg, webm… 10 Mo max) + 0 à 3 photos |
+| `GET /conversations/{id}/messages/{message_id}/audio` | réponse de l'assistant **lue à voix haute** (mp3) |
+
+- **Entrée vocale :** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) en local (modèle `WHISPER_MODELE`,
+  `small` ≈ 0,5 Go, téléchargé au 1er usage dans `HF_HOME`). Il reconnaît le français et l'arabe / le tunisien.
+  La réponse contient `transcription` (texte compris) et `langue_audio`.
+- **Lecture vocale :** [edge-tts](https://github.com/rany2/edge-tts) avec une voix française (`fr-FR-DeniseNeural`)
+  ou **tunisienne** (`ar-TN-HediNeural`). Il faut internet. Le mp3 est gardé dans `uploads/audio/`.
+- **Tunisien en lettres latines** (« 3lech wra9 zitouna sfaret ? ») : détecté (`tunisien_latin: true`),
+  réponse en arabe ; une translittération approximative en lettres arabes est donnée au modèle.
+- `GET /assistant/etat` indique `voix_entree` et `voix_lecture`.
+
+**Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `faster-whisper` et `edge-tts`).
+
+**Tests :** `python test_etape10.py http://127.0.0.1:8001` — le test fabrique une question parlée avec
+edge-tts puis vérifie que Whisper la comprend ; la réponse lue est enregistrée dans `reponse_vocale_test.mp3`.
