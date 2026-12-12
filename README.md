@@ -641,3 +641,31 @@ avec « il y a N jours » (ex. « fongicide il y a 14 jours » → l'assistant e
 **Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `python-docx` et `rank-bm25`), puis `python creer_admin.py`.
 
 **Tests :** `python test_etape13.py http://127.0.0.1:8001` (rapide, sans Ollama ; internet pour la page web).
+
+## Étape 14 — Agent LangGraph et reconnaissance de maladies sur photo (F3)
+
+L'agent est un **graphe [LangGraph](https://langchain-ai.github.io/langgraph/)** : il **choisit son chemin** selon la situation.
+
+```
+START ─► historique ─┬─► meteo ─┬─► maladie ─► rag ─► vlm ─► END
+      (si parcelle)  │ (si GPS) │  (météo et/ou photo d'une culture connue)
+                     └──────────┴─────────────► rag
+```
+
+| Situation | Chemin |
+|---|---|
+| tomate + GPS + photo | historique → meteo → maladie → rag → vlm |
+| tomate + photo, sans GPS | historique → maladie → rag → vlm |
+| olivier sans GPS ni photo | historique → rag → vlm |
+| sans parcelle | rag → vlm |
+
+- **Outil maladie** : règles météo + **modèle d'images** `linkanjarad/mobilenet_v2_1.0_224-plant-disease-identification`
+  (MobileNetV2 affiné sur PlantVillage, ≈ 95 % de précision sur ce jeu). Les probabilités sont gardées pour la culture
+  de la parcelle (tomate, agrumes). Pour l'olivier, le blé et le palmier, il n'y a pas de classes : l'agent garde les règles.
+  Autre modèle possible avec `MALADIE_MODELE` dans `.env`.
+- La réponse affiche « Reconnaissance sur la photo : Mildiou (75 %)… (estimation indicative) ».
+- `GET /assistant/etat` : `agent` (`langgraph` ou `séquentiel` si LangGraph n'est pas installé) et `modele_maladies`.
+
+**Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `langgraph` et `transformers`).
+
+**Tests :** `python test_etape14.py http://127.0.0.1:8001`.

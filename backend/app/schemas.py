@@ -355,6 +355,8 @@ class EtatAssistant(BaseModel):
     rag_erreur: str | None = None
     voix_entree: bool = False # F4 : faster-whisper installé (questions vocales)
     voix_lecture: bool = False  # F4 : edge-tts installé (lecture des réponses)
+    agent: str = "?"            # F3 : « langgraph » ou « séquentiel »
+    modele_maladies: bool = False  # F3 : transformers installé (reconnaissance sur photo)
 
 
 # =====================================================================

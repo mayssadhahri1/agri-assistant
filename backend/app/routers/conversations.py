@@ -1,5 +1,3 @@
-import time
-
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
@@ -23,7 +21,7 @@ from ..schemas import (
     VerificationOut,
 )
 from ..security import get_current_user
-from ..services.agent import Trace, lignes_agent, preparer
+from ..services.agent import executer_agent, lignes_agent
 from ..services.expert import confiance_trop_basse, envoyer_a_expert
 from ..services.langue import arabizi_vers_arabe, detecter_langue, est_arabizi
 from ..services.photos import (
@@ -35,7 +33,6 @@ from ..services.photos import (
     supprimer_fichier,
     verifier_qualite,
 )
-from ..services.vlm import VLMIndisponible, repondre
 from ..services.voix import (
     EXTENSIONS_AUDIO, MAX_AUDIO_OCTETS, AudioInvalide, VoixIndisponible, synthetiser, texte_a_lire, transcrire,
 )
@@ -203,31 +200,20 @@ async def traiter_question(conv: Conversation, question: str, photos: list[Uploa
     # 3) Réponse de l'assistant (VLM via Ollama). Si Ollama ne répond pas,
     #    la question reste enregistrée et on renvoie un message clair.
     parcelle = db.get(Parcelle, conv.parcelle_id) if conv.parcelle_id else None
-    # F3 : l'agent lance ses outils (historique, météo, maladies, documents) avant le VLM
-    prep = await run_in_threadpool(preparer, db, question.strip(), parcelle, message.id)
-    passages = prep.passages
-    debut_vlm = time.perf_counter()
+    # F3 : l'agent (graphe LangGraph) choisit ses outils puis appelle le VLM
     question_vlm = question.strip()
     if tunisien_latin:  # F4 : aide le modèle avec une translittération en lettres arabes
         question_vlm += (f"\n(Question en dialecte tunisien écrit en lettres latines ; "
                          f"en lettres arabes, approximativement : {arabizi_vers_arabe(question_vlm)})")
-    try:
-        resultat = await run_in_threadpool(
-            repondre,
-            question_vlm,
-            message.langue or "fr",
-            [image for _, image, _ in images],
-            parcelle,
-            [p.fichier for p in a_reprendre],
-            passages,
-            prep.infos_pour_modele(),
-        )
-    except VLMIndisponible as e:
+    prep, resultat, erreur = await run_in_threadpool(
+        executer_agent, db, question.strip(), question_vlm, message.langue or "fr", parcelle, message.id,
+        [image for _, image, _ in images], [p.fichier for p in a_reprendre],
+    )
+    passages = prep.passages
+    if erreur:  # Ollama arrêté, modèle absent... : la question reste enregistrée
         return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
-                           assistant_erreur=str(e), tunisien_latin=tunisien_latin)
+                           assistant_erreur=erreur, tunisien_latin=tunisien_latin)
 
-    prep.traces.append(Trace("vlm", f"{len(images)} photo(s)", resultat.diagnostic or "réponse sans diagnostic",
-                             resultat.temps_ms or int((time.perf_counter() - debut_vlm) * 1000)))
     contenu = resultat.contenu
     infos = lignes_agent(prep, message.langue or "fr")
     if infos:  # météo et risques, ajoutés avant la liste des documents

@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     meteo_timeout_s: int = 8
     meteo_jours: int = 3              # jours de prévision donnés à l'assistant
 
+    # --- Modèle de maladies sur image (F3) : classifieur PlantVillage (Hugging Face) ---
+    maladie_actif: bool = True
+    maladie_modele: str = "linkanjarad/mobilenet_v2_1.0_224-plant-disease-identification"
+
     # --- Voix (cahier des charges F4) ---
     whisper_modele: str = "small"     # tiny / base / small / medium : plus gros = plus juste mais plus lent
     tts_voix_fr: str = "fr-FR-DeniseNeural"

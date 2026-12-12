@@ -1,12 +1,18 @@
-"""F3 : l'agent qui prépare la réponse de l'assistant.
+"""F3 : l'agent de l'assistant, construit comme un graphe LangGraph.
 
-Avant d'appeler le VLM, l'agent choisit et lance des « outils » :
-  1. historique : les derniers diagnostics et traitements de la même parcelle
-  2. meteo      : la météo à la position de la parcelle (si elle a des coordonnées)
-  3. maladie    : le risque de maladies selon la culture et la météo
-  4. rag        : les extraits des documents agricoles
-  5. vlm        : la réponse finale (question + photos + tout ce qui précède)
-Chaque appel est noté (table agent_traces) pour savoir ce que l'agent a fait.
+L'agent CHOISIT son chemin selon la situation (arêtes conditionnelles) :
+
+    START ─► historique ─┬─► meteo ─┬─► maladie ─► rag ─► vlm ─► END
+          (si parcelle)  │ (si GPS) │  (météo et/ou photo d'une culture connue)
+                         └──────────┴─────────────► rag
+
+  - historique : derniers diagnostics et traitements de la parcelle
+  - meteo      : météo à la position GPS de la parcelle (Open-Meteo)
+  - maladie    : risque selon la météo (règles) + reconnaissance sur la photo (modèle d'images)
+  - rag        : extraits des documents (recherche hybride)
+  - vlm        : réponse finale avec tout ce qui précède
+Chaque outil est noté (table agent_traces). Sans LangGraph installé, le même chemin
+est suivi pas à pas (mode « séquentiel »).
 """
 import time
 from dataclasses import dataclass, field
@@ -18,6 +24,7 @@ from sqlalchemy.orm import Session
 from ..models import Conversation, Message, Traitement
 from .documents import Passage, chercher_passages
 from .maladies import Risque, evaluer_risques
+from .maladies_image import ModeleIndisponible, Prediction, culture_connue, reconnaitre
 from .meteo import Meteo, MeteoIndisponible, conseils_traitement, lire_meteo
 
 
@@ -39,6 +46,7 @@ class Preparation:
     meteo: Meteo | None = None
     conseils_meteo: list[str] = field(default_factory=list)
     risques: list[Risque] = field(default_factory=list)
+    predictions: list[Prediction] = field(default_factory=list)   # modèle d'images
     passages: list[Passage] = field(default_factory=list)
 
     def infos_pour_modele(self) -> str:
@@ -54,6 +62,9 @@ class Preparation:
             lignes.append("Conseil météo : " + c)
         for r in self.risques:
             lignes.append(f"Risque {r.niveau} : {r.maladie} ({r.raison}) — règle indicative")
+        if self.predictions:
+            lignes.append("Modèle de reconnaissance d'images (indicatif) : "
+                          + ", ".join(f"{p.maladie} {round(p.probabilite * 100)} %" for p in self.predictions))
         return "\n".join(lignes)
 
 
@@ -90,59 +101,200 @@ def outil_traitements(db: Session, parcelle_id: int) -> list[str]:
             for t in db.scalars(requete).all()]
 
 
-def preparer(db: Session, question: str, parcelle, message_id: int) -> Preparation:
-    """Lance les outils utiles avant la réponse. Un outil qui échoue n'arrête pas l'agent."""
-    prep = Preparation()
-
-    # 1. Historique de la parcelle
-    if parcelle is not None:
-        debut = time.perf_counter()
-        prep.historique = outil_historique(db, parcelle.id, message_id)
-        prep.traitements = outil_traitements(db, parcelle.id)   # F5 : journal de la parcelle
-        resume = " ; ".join(prep.historique) or "aucun diagnostic précédent"
-        if prep.traitements:
-            resume += " | traitements : " + " ; ".join(prep.traitements)
-        prep.traces.append(Trace("historique", f"parcelle {parcelle.id}", resume, _chrono(debut)))
-
-    # 2. Météo (seulement si la parcelle a une position GPS)
-    if parcelle is not None and parcelle.latitude is not None and parcelle.longitude is not None:
-        lat, lon = float(parcelle.latitude), float(parcelle.longitude)
-        debut = time.perf_counter()
-        try:
-            prep.meteo = lire_meteo(lat, lon)
-            prep.conseils_meteo = conseils_traitement(prep.meteo)
-            prep.traces.append(Trace("meteo", f"{lat}, {lon}", prep.meteo.resume(), _chrono(debut)))
-        except MeteoIndisponible as e:
-            prep.traces.append(Trace("meteo", f"{lat}, {lon}", str(e), _chrono(debut), succes=False))
-
-    # 3. Risque de maladies (il faut la culture et la météo)
-    if prep.meteo is not None and parcelle is not None:
-        debut = time.perf_counter()
-        prep.risques = evaluer_risques(parcelle.culture, prep.meteo)
-        sortie = " ; ".join(f"{r.maladie} : risque {r.niveau}" for r in prep.risques) or "pas de risque particulier"
-        prep.traces.append(Trace("maladie", parcelle.culture, sortie, _chrono(debut)))
-
-    # 4. Documents agricoles (RAG)
+# ------------------------------------------------------------------ les nœuds (outils)
+def noeud_historique(etat: dict) -> dict:
+    prep, parcelle, db = etat["prep"], etat["parcelle"], etat["db"]
     debut = time.perf_counter()
+    prep.historique = outil_historique(db, parcelle.id, etat["message_id"])
+    prep.traitements = outil_traitements(db, parcelle.id)   # F5 : journal de la parcelle
+    resume = " ; ".join(prep.historique) or "aucun diagnostic précédent"
+    if prep.traitements:
+        resume += " | traitements : " + " ; ".join(prep.traitements)
+    prep.traces.append(Trace("historique", f"parcelle {parcelle.id}", resume, _chrono(debut)))
+    return {"prep": prep}
+
+
+def noeud_meteo(etat: dict) -> dict:
+    prep, parcelle = etat["prep"], etat["parcelle"]
+    lat, lon = float(parcelle.latitude), float(parcelle.longitude)
+    debut = time.perf_counter()
+    try:
+        prep.meteo = lire_meteo(lat, lon)
+        prep.conseils_meteo = conseils_traitement(prep.meteo)
+        prep.traces.append(Trace("meteo", f"{lat}, {lon}", prep.meteo.resume(), _chrono(debut)))
+    except MeteoIndisponible as e:
+        prep.traces.append(Trace("meteo", f"{lat}, {lon}", str(e), _chrono(debut), succes=False))
+    return {"prep": prep}
+
+
+def noeud_maladie(etat: dict) -> dict:
+    """Risque selon la météo (règles) + reconnaissance sur la photo (modèle d'images)."""
+    prep, parcelle, images = etat["prep"], etat["parcelle"], etat["images"]
     culture = parcelle.culture if parcelle is not None else None
-    prep.passages = chercher_passages(question, culture)
-    prep.traces.append(Trace("rag", question[:200],
+    debut = time.perf_counter()
+    morceaux, succes, entree = [], True, []
+    if prep.meteo is not None:
+        entree.append("météo")
+        prep.risques = evaluer_risques(culture, prep.meteo)
+        morceaux.append(" ; ".join(f"{r.maladie} : risque {r.niveau}" for r in prep.risques)
+                        or "pas de risque particulier")
+    if images and _photo_utile(etat):
+        entree.append(f"{len(images)} photo(s)")
+        try:
+            prep.predictions = reconnaitre(images, culture)
+            morceaux.append("photo : " + ", ".join(f"{p.maladie} {round(p.probabilite * 100)} %"
+                                                     for p in prep.predictions))
+        except ModeleIndisponible as e:
+            succes = False
+            morceaux.append(f"photo : {e}")
+    prep.traces.append(Trace("maladie", f"{culture} ({' + '.join(entree)})", " | ".join(morceaux),
+                             _chrono(debut), succes=succes))
+    return {"prep": prep}
+
+
+def noeud_rag(etat: dict) -> dict:
+    prep, parcelle = etat["prep"], etat["parcelle"]
+    debut = time.perf_counter()
+    prep.passages = chercher_passages(etat["question"], parcelle.culture if parcelle is not None else None)
+    prep.traces.append(Trace("rag", etat["question"][:200],
                              " ; ".join(f"{p.source} p.{p.page}" for p in prep.passages) or "aucun extrait pertinent",
                              _chrono(debut)))
-    return prep
+    return {"prep": prep}
+
+
+def noeud_vlm(etat: dict) -> dict:
+    from .vlm import VLMIndisponible, repondre
+    prep = etat["prep"]
+    debut = time.perf_counter()
+    try:
+        resultat = repondre(etat["question_vlm"], etat["langue"], etat["images"], etat["parcelle"],
+                            etat["photos_floues"], prep.passages, prep.infos_pour_modele())
+    except VLMIndisponible as e:
+        return {"erreur": str(e)}
+    prep.traces.append(Trace("vlm", f"{len(etat['images'])} photo(s)", resultat.diagnostic or "réponse sans diagnostic",
+                             resultat.temps_ms or _chrono(debut)))
+    return {"prep": prep, "resultat": resultat}
+
+
+# ------------------------------------------------------------------ les choix de l'agent
+def _photo_utile(etat: dict) -> bool:
+    from ..config import settings
+    parcelle = etat["parcelle"]
+    return settings.maladie_actif and parcelle is not None and culture_connue(parcelle.culture)
+
+
+def choix_depart(etat: dict) -> str:
+    return "historique" if etat["parcelle"] is not None else "rag"
+
+
+def choix_apres_historique(etat: dict) -> str:
+    p = etat["parcelle"]
+    if p.latitude is not None and p.longitude is not None:
+        return "meteo"
+    return "maladie" if etat["images"] and _photo_utile(etat) else "rag"
+
+
+def choix_apres_meteo(etat: dict) -> str:
+    return "maladie" if etat["prep"].meteo is not None or (etat["images"] and _photo_utile(etat)) else "rag"
+
+
+NOEUDS = {"historique": noeud_historique, "meteo": noeud_meteo, "maladie": noeud_maladie,
+          "rag": noeud_rag, "vlm": noeud_vlm}
+CHOIX = {"historique": choix_apres_historique, "meteo": choix_apres_meteo}
+SUIVANT = {"maladie": "rag", "rag": "vlm", "vlm": None}
+
+_graphe = None
+MOTEUR = ["?"]
+
+
+def construire_graphe():
+    """Le graphe LangGraph (compilé une seule fois)."""
+    global _graphe
+    if _graphe is None:
+        from typing import Any, TypedDict
+
+        from langgraph.graph import END, START, StateGraph
+
+        class Etat(TypedDict, total=False):
+            db: Any
+            question: str
+            question_vlm: str
+            langue: str
+            parcelle: Any
+            message_id: int
+            images: list
+            photos_floues: list
+            prep: Any
+            resultat: Any
+            erreur: str
+
+        g = StateGraph(Etat)
+        for nom, fonction in NOEUDS.items():
+            g.add_node(nom, fonction)
+        g.add_conditional_edges(START, choix_depart, {"historique": "historique", "rag": "rag"})
+        g.add_conditional_edges("historique", choix_apres_historique, {"meteo": "meteo", "maladie": "maladie", "rag": "rag"})
+        g.add_conditional_edges("meteo", choix_apres_meteo, {"maladie": "maladie", "rag": "rag"})
+        g.add_edge("maladie", "rag")
+        g.add_edge("rag", "vlm")
+        g.add_edge("vlm", END)
+        _graphe = g.compile()
+    return _graphe
+
+
+def moteur_agent() -> str:
+    """« langgraph » si LangGraph est installé, sinon « séquentiel »."""
+    try:
+        construire_graphe()
+        return "langgraph"
+    except ImportError:
+        return "séquentiel"
+
+
+def executer_agent(db: Session, question: str, question_vlm: str, langue: str, parcelle, message_id: int,
+                   images: list, photos_floues: list[str]):
+    """Lance l'agent. Renvoie (preparation, resultat du VLM ou None, erreur ou None)."""
+    etat = {"db": db, "question": question, "question_vlm": question_vlm, "langue": langue, "parcelle": parcelle,
+            "message_id": message_id, "images": images, "photos_floues": photos_floues, "prep": Preparation()}
+    try:
+        final = construire_graphe().invoke(etat)
+    except ImportError:
+        # Sans LangGraph : même chemin, pas à pas
+        nom = choix_depart(etat)
+        final = dict(etat)
+        while nom:
+            final.update(NOEUDS[nom](final))
+            nom = CHOIX[nom](final) if nom in CHOIX else SUIVANT[nom]
+    return final["prep"], final.get("resultat"), final.get("erreur")
+
+
+def preparer(db: Session, question: str, parcelle, message_id: int) -> Preparation:
+    """Outils seuls, sans le VLM (gardé pour la compatibilité)."""
+    etat = {"db": db, "question": question, "parcelle": parcelle, "message_id": message_id,
+            "images": [], "photos_floues": [], "prep": Preparation()}
+    nom = choix_depart(etat)
+    while nom and nom != "vlm":
+        etat.update(NOEUDS[nom](etat))
+        nom = CHOIX[nom](etat) if nom in CHOIX else SUIVANT[nom]
+    return etat["prep"]
 
 
 def lignes_agent(prep: Preparation, langue: str) -> str:
     """Partie « météo et risques » ajoutée à la fin de la réponse pour l'agriculteur."""
-    if not prep.meteo and not prep.risques:
+    if not prep.meteo and not prep.risques and not prep.predictions:
         return ""
     if langue == "ar":
         titre, risque, indic = "الطقس ومخاطر الأمراض", "خطر", "(تقدير تقريبي)"
     else:
         titre, risque, indic = "Météo et risques", "Risque", "(estimation indicative)"
+    if not prep.meteo and not prep.risques:
+        titre = "الأمراض المحتملة" if langue == "ar" else "Maladies possibles"
     lignes = [titre + " :"]
     if prep.meteo:
         lignes.append("- " + prep.meteo.resume())
     lignes += [f"- {c}" for c in prep.conseils_meteo]
     lignes += [f"- {risque} {r.niveau} : {r.maladie} {indic}" for r in prep.risques]
+    if prep.predictions:
+        photo = "التعرف على الصورة" if langue == "ar" else "Reconnaissance sur la photo"
+        lignes.append(f"- {photo} : " + ", ".join(f"{p.maladie} ({round(p.probabilite * 100)} %)"
+                                                    for p in prep.predictions) + f" {indic}")
     return "\n".join(lignes)

@@ -16,3 +16,4 @@ faster-whisper
 edge-tts
 python-docx
 rank-bm25
+langgraph
