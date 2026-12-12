@@ -1,10 +1,14 @@
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
-from fastapi.responses import FileResponse
+import asyncio
+import json
+
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..database import get_db
+from ..config import settings
+from ..database import SessionLocal, get_db
 from ..models import AgentTrace, Conversation, ExpertValidation, Feedback, Message, MessageSource, Parcelle, Photo, User
 from ..schemas import (
     AvisIn,
@@ -23,6 +27,7 @@ from ..schemas import (
 from ..security import get_current_user
 from ..services.agent import executer_agent, lignes_agent
 from ..services.expert import confiance_trop_basse, envoyer_a_expert
+from ..services.limites import limiteur
 from ..services.langue import arabizi_vers_arabe, detecter_langue, est_arabizi
 from ..services.photos import (
     MAX_PHOTOS,
@@ -149,9 +154,16 @@ def supprimer_conversation(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-async def traiter_question(conv: Conversation, question: str, photos: list[UploadFile], db: Session) -> QuestionOut:
+def limiter_questions(user: User) -> None:
+    """Étape 15 : l'assistant coûte cher (CPU) : quelques questions par minute et par compte."""
+    limiteur.verifier(f"questions:{user.id}", settings.limite_questions_minute, 60,
+                      "Trop de questions en une minute : attendez un peu avant de reposer une question")
+
+
+async def traiter_question(conv: Conversation, question: str, photos: list[UploadFile], db: Session,
+                           rappel=None) -> QuestionOut:
     """Enregistre la question (+ photos), fait répondre l'agent, enregistre la réponse.
-    Utilisé pour les questions écrites et vocales (F4)."""
+    Utilisé pour les questions écrites, vocales (F4) et en direct (étape 15)."""
     photos = [p for p in photos if p.filename]  # Swagger envoie parfois un champ fichier vide
     if len(photos) > MAX_PHOTOS:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{MAX_PHOTOS} photos maximum par question")
@@ -207,7 +219,7 @@ async def traiter_question(conv: Conversation, question: str, photos: list[Uploa
                          f"en lettres arabes, approximativement : {arabizi_vers_arabe(question_vlm)})")
     prep, resultat, erreur = await run_in_threadpool(
         executer_agent, db, question.strip(), question_vlm, message.langue or "fr", parcelle, message.id,
-        [image for _, image, _ in images], [p.fichier for p in a_reprendre],
+        [image for _, image, _ in images], [p.fichier for p in a_reprendre], rappel,
     )
     passages = prep.passages
     if erreur:  # Ollama arrêté, modèle absent... : la question reste enregistrée
@@ -261,7 +273,69 @@ async def poser_question(
     db: Session = Depends(get_db),
 ):
     conv = get_conversation_autorisee(conversation_id, user, db)
+    limiter_questions(user)
     return await traiter_question(conv, question, photos, db)
+
+
+class FichierLu:
+    """Photo déjà lue en mémoire (la réponse en direct continue après la fin de la requête)."""
+
+    def __init__(self, filename: str, contenu: bytes):
+        self.filename, self._contenu = filename, contenu
+
+    async def read(self) -> bytes:
+        return self._contenu
+
+
+@router.post(
+    "/{conversation_id}/messages/flux",
+    summary="Poser une question et suivre la réponse en direct (Server-Sent Events)",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}},
+                     "description": "Événements : debut, outil, outil_debut, generation, fin (ou erreur)"}},
+)
+async def poser_question_flux(
+    conversation_id: int,
+    question: str = Form(min_length=1, max_length=2000),
+    photos: list[UploadFile] = File(default=[], description="0 à 3 photos (JPEG, PNG, WEBP)"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Étape 15 : même chose que POST /messages, mais l'application voit chaque étape de l'agent
+    (« météo OK », « documents trouvés », « génération : 120 jetons »…) au lieu d'attendre en silence.
+    Le dernier événement « fin » contient la réponse complète (même format que POST /messages)."""
+    conv_id = get_conversation_autorisee(conversation_id, user, db).id
+    limiter_questions(user)
+    photos_lues = [FichierLu(p.filename, await p.read()) for p in photos if p.filename]
+    file = asyncio.Queue()
+    boucle = asyncio.get_running_loop()
+
+    def rappel(evenement: dict):  # appelé depuis le thread de l'agent
+        boucle.call_soon_threadsafe(file.put_nowait, evenement)
+
+    async def travail():
+        with SessionLocal() as session:   # session à part : la réponse continue après la requête
+            try:
+                conv = session.get(Conversation, conv_id)
+                sortie = await traiter_question(conv, question, photos_lues, session, rappel)
+                await file.put({"type": "fin", "resultat": sortie.model_dump(mode="json")})
+            except HTTPException as e:
+                await file.put({"type": "erreur", "code": e.status_code, "detail": e.detail})
+            except Exception as e:
+                await file.put({"type": "erreur", "code": 500, "detail": f"{type(e).__name__}"})
+
+    async def evenements():
+        tache = asyncio.create_task(travail())
+        yield f"data: {json.dumps({'type': 'debut'})}\n\n"
+        while True:
+            evenement = await file.get()
+            yield f"data: {json.dumps(evenement, ensure_ascii=False)}\n\n"
+            if evenement["type"] in ("fin", "erreur"):
+                break
+        await tache
+
+    return StreamingResponse(evenements(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # ---------- F4 : la voix ----------
@@ -281,6 +355,7 @@ async def poser_question_vocale(
     """Whisper transforme l'enregistrement en texte (français, arabe ou tunisien),
     puis la question suit le même chemin qu'une question écrite."""
     conv = get_conversation_autorisee(conversation_id, user, db)
+    limiter_questions(user)
     extension = "." + (audio.filename or "").rsplit(".", 1)[-1].lower() if "." in (audio.filename or "") else ""
     if extension not in EXTENSIONS_AUDIO:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,

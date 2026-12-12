@@ -76,8 +76,25 @@ def _entier(v):
     return None if v is None else int(round(v))
 
 
+_cache_meteo = None
+
+
 def lire_meteo(latitude: float, longitude: float) -> Meteo:
-    """Météo actuelle + prévision à la position de la parcelle."""
+    """Météo actuelle + prévision (gardée METEO_CACHE_S secondes par position, étape 15)."""
+    global _cache_meteo
+    if _cache_meteo is None:
+        from .cache import CacheTTL
+        _cache_meteo = CacheTTL(settings.meteo_cache_s, 500)
+    cle = (round(latitude, 3), round(longitude, 3))   # ≈ 100 m
+    meteo = _cache_meteo.lire(cle)
+    if meteo is None:
+        meteo = _lire_meteo_service(latitude, longitude)
+        _cache_meteo.ecrire(cle, meteo)
+    return meteo
+
+
+def _lire_meteo_service(latitude: float, longitude: float) -> Meteo:
+    """Météo actuelle + prévision à la position de la parcelle (appel à Open-Meteo)."""
     params = {
         "latitude": latitude,
         "longitude": longitude,

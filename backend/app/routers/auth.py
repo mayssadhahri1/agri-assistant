@@ -4,7 +4,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..database import get_db
+from ..services.limites import limiteur
 from ..models import User
 from ..schemas import (
     ChangementMotDePasse, InscriptionOut, LoginJSON, MessageInfo, MotDePasseOublie, ProfilUpdate,
@@ -25,12 +27,21 @@ def _find_by_identifiant(db: Session, identifiant: str) -> User | None:
 
 
 def _authenticate(db: Session, identifiant: str, password: str) -> User:
+    # Étape 15 : trop d'essais ratés pour cet identifiant -> bloqué un moment (anti force brute)
+    cle = f"login:{(identifiant or '').strip().lower()}"
+    fenetre = settings.limite_login_minutes * 60
+    if limiteur.compter(cle, fenetre) >= settings.limite_login_essais:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            f"Trop d'essais : réessayez dans {settings.limite_login_minutes} minutes",
+                            headers={"Retry-After": str(fenetre)})
     user = _find_by_identifiant(db, identifiant)
     if not user or not verify_password(password, user.password_hash):
+        limiteur.noter(cle)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Identifiant ou mot de passe incorrect",
         )
+    limiteur.effacer(cle)
     # On vérifie le statut APRÈS le mot de passe : un inconnu n'apprend rien sur le compte
     if user.statut == "en_attente":
         raise HTTPException(

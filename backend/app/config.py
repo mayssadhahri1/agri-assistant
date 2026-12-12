@@ -45,6 +45,22 @@ class Settings(BaseSettings):
     tts_voix_fr: str = "fr-FR-DeniseNeural"
     tts_voix_ar: str = "ar-TN-HediNeural"   # voix tunisienne (ou ar-TN-ReemNeural)
 
+    # --- Performance (étape 15) ---
+    vlm_keep_alive: str = "30m"       # Ollama garde le modèle en mémoire (pas de rechargement à chaque question)
+    vlm_prechauffage: bool = True     # charge le modèle au démarrage du serveur
+    cache_actif: bool = True          # même question + mêmes photos + même contexte -> réponse immédiate
+    cache_ttl_s: int = 3600
+    cache_max: int = 200
+    meteo_cache_s: int = 1800         # la météo d'une parcelle est gardée 30 min
+
+    # --- Sécurité (étape 15) ---
+    environnement: str = "dev"        # "prod" : clé JWT forte obligatoire
+    cors_origines: str = "*"          # ex. "https://admin.mon-site.tn,https://localhost:4200"
+    https: bool = False               # True derrière HTTPS : ajoute l'en-tête HSTS
+    limite_login_essais: int = 10     # essais ratés par identifiant...
+    limite_login_minutes: int = 15    # ...pendant cette durée
+    limite_questions_minute: int = 10  # questions à l'assistant par compte et par minute
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

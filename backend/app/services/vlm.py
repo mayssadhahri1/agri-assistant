@@ -8,9 +8,11 @@ Ollama doit tourner sur le PC : https://ollama.com puis `ollama pull qwen3-vl:2b
 F2 : des extraits de documents agricoles (RAG) peuvent être ajoutés à la question.
 """
 import base64
+import hashlib
 import io
 import json
 import time
+from typing import Callable
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -93,6 +95,7 @@ class ReponseVLM:
     confiance: float | None
     temps_ms: int
     details: dict = field(default_factory=dict)
+    depuis_cache: bool = False        # étape 15 : réponse déjà calculée pour exactement la même demande
 
 
 # ---------------------------------------------------------------- appels HTTP
@@ -113,6 +116,51 @@ def _post(chemin: str, donnees: dict, timeout: float) -> dict:
         raise VLMIndisponible(f"Erreur Ollama {e.code} : {detail}")
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         raise VLMIndisponible(f"Ollama ne répond pas sur {settings.ollama_url} ({e}). Lancez l'application Ollama.")
+
+
+def _post_flux(chemin: str, donnees: dict, timeout: float, progression: Callable[[int], None]) -> dict:
+    """Étape 15 : même appel, mais Ollama envoie la réponse morceau par morceau (stream).
+    progression(nb_jetons) est appelée pendant la génération (pour l'application)."""
+    req = urllib.request.Request(
+        settings.ollama_url.rstrip("/") + chemin,
+        data=json.dumps({**donnees, "stream": True}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    contenu, jetons, final = [], 0, {}
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            for ligne in r:
+                if not ligne.strip():
+                    continue
+                morceau = json.loads(ligne)
+                if morceau.get("error"):
+                    raise VLMIndisponible(f"Erreur Ollama : {morceau['error']}")
+                contenu.append((morceau.get("message") or {}).get("content", ""))
+                jetons += 1
+                if jetons % 10 == 0:
+                    progression(jetons)
+                if morceau.get("done"):
+                    final = morceau
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise VLMIndisponible(f"Modèle « {settings.vlm_modele} » absent : lancez ollama pull {settings.vlm_modele}")
+        raise VLMIndisponible(f"Erreur Ollama {e.code}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise VLMIndisponible(f"Ollama ne répond pas sur {settings.ollama_url} ({e}). Lancez l'application Ollama.")
+    progression(jetons)
+    final["message"] = {"role": "assistant", "content": "".join(contenu)}
+    return final
+
+
+def prechauffer() -> bool:
+    """Étape 15 : charge le modèle dans Ollama au démarrage (la 1re question n'attend plus le chargement)."""
+    try:
+        _post("/api/generate", {"model": settings.vlm_modele, "prompt": "", "keep_alive": settings.vlm_keep_alive},
+              timeout=settings.vlm_timeout_s)
+        return True
+    except Exception:
+        return False
 
 
 def etat_ollama() -> dict:
@@ -218,8 +266,20 @@ def mettre_en_forme(donnees: dict, langue: str) -> tuple[str, str | None, float 
 
 
 # ---------------------------------------------------------------- appel principal
+_cache = None
+
+
+def cache_reponses():
+    global _cache
+    if _cache is None:
+        from .cache import CacheTTL
+        _cache = CacheTTL(settings.cache_ttl_s, settings.cache_max)
+    return _cache
+
+
 def repondre(question: str, langue: str, images: list[Image.Image], parcelle=None,
-             photos_floues: list[str] | None = None, passages=None, infos_agent: str = "") -> ReponseVLM:
+             photos_floues: list[str] | None = None, passages=None, infos_agent: str = "",
+             progression: Callable[[int], None] | None = None) -> ReponseVLM:
     """Envoie la question, les photos et les extraits de documents (F2) au VLM
     et renvoie la réponse mise en forme."""
     passages = passages or []
@@ -233,8 +293,7 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
     if images:
         message_user["images"] = [image_en_base64(img) for img in images]
 
-    debut = time.perf_counter()
-    resultat = _post("/api/chat", {
+    demande = {
         "model": settings.vlm_modele,
         "messages": [
             {"role": "system", "content": CONSIGNES.get(langue, CONSIGNES["fr"]) + "\n" + FORMAT_JSON},
@@ -243,9 +302,24 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
         "format": SCHEMA_REPONSE,
         "stream": False,
         "think": False,   # pas de « réflexion » cachée : sur CPU elle prend plusieurs minutes
+        "keep_alive": settings.vlm_keep_alive,   # étape 15 : le modèle reste chargé entre deux questions
         # num_predict limite la longueur de la réponse (temps de réponse maîtrisé sur CPU)
         "options": {"temperature": 0.2, "num_predict": settings.vlm_max_mots},
-    }, timeout=settings.vlm_timeout_s)
+    }
+
+    # Étape 15 : exactement la même demande (texte, contexte, photos) -> réponse déjà calculée
+    cle = hashlib.sha256(json.dumps(demande, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    if settings.cache_actif:
+        deja = cache_reponses().lire(cle)
+        if deja is not None:
+            return ReponseVLM(contenu=deja.contenu, diagnostic=deja.diagnostic, confiance=deja.confiance,
+                              temps_ms=0, details=deja.details, depuis_cache=True)
+
+    debut = time.perf_counter()
+    if progression is not None:
+        resultat = _post_flux("/api/chat", demande, settings.vlm_timeout_s, progression)
+    else:
+        resultat = _post("/api/chat", demande, timeout=settings.vlm_timeout_s)
     temps_ms = int((time.perf_counter() - debut) * 1000)
 
     brut = (resultat.get("message") or {}).get("content", "").strip()
@@ -261,5 +335,8 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
     sources = ligne_sources(passages, langue)
     if contenu and sources:
         contenu += "\n\n" + sources
-    return ReponseVLM(contenu=contenu or brut, diagnostic=diagnostic, confiance=confiance,
-                      temps_ms=temps_ms, details=donnees)
+    reponse = ReponseVLM(contenu=contenu or brut, diagnostic=diagnostic, confiance=confiance,
+                         temps_ms=temps_ms, details=donnees)
+    if settings.cache_actif:
+        cache_reponses().ecrire(cle, reponse)
+    return reponse

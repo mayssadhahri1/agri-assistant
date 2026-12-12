@@ -669,3 +669,23 @@ START ─► historique ─┬─► meteo ─┬─► maladie ─► rag ─�
 **Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `langgraph` et `transformers`).
 
 **Tests :** `python test_etape14.py http://127.0.0.1:8001`.
+
+## Étape 15 — Performance et sécurité
+
+**Performance**
+- `POST /conversations/{id}/messages/flux` : **réponse en direct** (Server-Sent Events). L'application voit
+  chaque outil de l'agent (`outil`), la génération (`generation` : nombre de jetons) puis la réponse complète (`fin`).
+- **Cache** : exactement la même demande (question, contexte, photos) → réponse immédiate (`CACHE_TTL_S`, 1 h).
+  La météo d'une parcelle est gardée 30 min (`METEO_CACHE_S`).
+- **Modèle gardé en mémoire** dans Ollama (`VLM_KEEP_ALIVE=30m`) et **préchauffé** au démarrage du serveur.
+
+**Sécurité**
+- `ENVIRONNEMENT=prod` : le serveur refuse de démarrer avec une clé JWT faible. Générer une clé :
+  `python -c "import secrets; print(secrets.token_urlsafe(48))"` → `JWT_SECRET=...` dans `.env`.
+- **Anti force brute** : 10 essais ratés par identifiant → bloqué 15 min (429).
+- **Limite de questions** : 10 par minute et par compte (429).
+- En-têtes `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` ; `HTTPS=true` ajoute HSTS.
+- `CORS_ORIGINES` : adresses autorisées (ex. celle du dashboard) au lieu de `*`.
+- HTTPS : à mettre au déploiement derrière un proxy (voir l'étape 16, Docker).
+
+**Tests :** `python test_etape15.py http://127.0.0.1:8001`.

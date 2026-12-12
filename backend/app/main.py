@@ -19,12 +19,43 @@ app = FastAPI(
     description="API backend : comptes, parcelles, questions/réponses, base de connaissances.",
     version="0.1.0",
 )
+# --- Étape 15 : sécurité ---
+CLES_FAIBLES = {"dev-secret-a-changer", "change-moi-par-une-longue-cle-secrete", ""}
+if settings.jwt_secret in CLES_FAIBLES or len(settings.jwt_secret) < 32:
+    if settings.environnement == "prod":
+        raise RuntimeError("JWT_SECRET trop faible : générez-en une avec "
+                           "python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+    print("[Sécurité] JWT_SECRET de développement : à changer avant la mise en production")
+
+origines = [o.strip() for o in settings.cors_origines.split(",") if o.strip()] or ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # à restreindre en production
+    allow_origins=origines,          # CORS_ORIGINES dans .env (ex. l'adresse du dashboard)
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def entetes_securite(request, call_next):
+    """En-têtes de sécurité classiques sur toutes les réponses."""
+    reponse = await call_next(request)
+    reponse.headers.setdefault("X-Content-Type-Options", "nosniff")
+    reponse.headers.setdefault("X-Frame-Options", "DENY")
+    reponse.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if settings.https:
+        reponse.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return reponse
+
+
+@app.on_event("startup")
+def prechauffer_modele():
+    """Étape 15 : charge le VLM dans Ollama en arrière-plan (la 1re question n'attend pas)."""
+    if settings.vlm_prechauffage:
+        import threading
+
+        from .services.vlm import prechauffer
+        threading.Thread(target=prechauffer, daemon=True).start()
 
 app.include_router(auth.router)
 app.include_router(admin.router)      # validation des comptes (rôle admin)

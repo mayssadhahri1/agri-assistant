@@ -101,6 +101,22 @@ def outil_traitements(db: Session, parcelle_id: int) -> list[str]:
             for t in db.scalars(requete).all()]
 
 
+def _signaler(etat: dict, evenement: dict) -> None:
+    """Étape 15 : prévient l'application en direct (route /messages/flux), si elle écoute."""
+    rappel = etat.get("rappel")
+    if rappel is not None:
+        try:
+            rappel(evenement)
+        except Exception:
+            pass
+
+
+def _signaler_trace(etat: dict) -> None:
+    t = etat["prep"].traces[-1]
+    _signaler(etat, {"type": "outil", "outil": t.outil, "succes": t.succes, "resultat": t.sortie[:300],
+                     "duree_ms": t.duree_ms})
+
+
 # ------------------------------------------------------------------ les nœuds (outils)
 def noeud_historique(etat: dict) -> dict:
     prep, parcelle, db = etat["prep"], etat["parcelle"], etat["db"]
@@ -111,6 +127,7 @@ def noeud_historique(etat: dict) -> dict:
     if prep.traitements:
         resume += " | traitements : " + " ; ".join(prep.traitements)
     prep.traces.append(Trace("historique", f"parcelle {parcelle.id}", resume, _chrono(debut)))
+    _signaler_trace(etat)
     return {"prep": prep}
 
 
@@ -124,6 +141,7 @@ def noeud_meteo(etat: dict) -> dict:
         prep.traces.append(Trace("meteo", f"{lat}, {lon}", prep.meteo.resume(), _chrono(debut)))
     except MeteoIndisponible as e:
         prep.traces.append(Trace("meteo", f"{lat}, {lon}", str(e), _chrono(debut), succes=False))
+    _signaler_trace(etat)
     return {"prep": prep}
 
 
@@ -149,6 +167,7 @@ def noeud_maladie(etat: dict) -> dict:
             morceaux.append(f"photo : {e}")
     prep.traces.append(Trace("maladie", f"{culture} ({' + '.join(entree)})", " | ".join(morceaux),
                              _chrono(debut), succes=succes))
+    _signaler_trace(etat)
     return {"prep": prep}
 
 
@@ -159,6 +178,7 @@ def noeud_rag(etat: dict) -> dict:
     prep.traces.append(Trace("rag", etat["question"][:200],
                              " ; ".join(f"{p.source} p.{p.page}" for p in prep.passages) or "aucun extrait pertinent",
                              _chrono(debut)))
+    _signaler_trace(etat)
     return {"prep": prep}
 
 
@@ -166,13 +186,20 @@ def noeud_vlm(etat: dict) -> dict:
     from .vlm import VLMIndisponible, repondre
     prep = etat["prep"]
     debut = time.perf_counter()
+    _signaler(etat, {"type": "outil_debut", "outil": "vlm"})
+    progression = None
+    if etat.get("rappel") is not None:
+        def progression(jetons: int):
+            _signaler(etat, {"type": "generation", "jetons": jetons})
     try:
         resultat = repondre(etat["question_vlm"], etat["langue"], etat["images"], etat["parcelle"],
-                            etat["photos_floues"], prep.passages, prep.infos_pour_modele())
+                            etat["photos_floues"], prep.passages, prep.infos_pour_modele(), progression)
     except VLMIndisponible as e:
         return {"erreur": str(e)}
-    prep.traces.append(Trace("vlm", f"{len(etat['images'])} photo(s)", resultat.diagnostic or "réponse sans diagnostic",
-                             resultat.temps_ms or _chrono(debut)))
+    sortie = (resultat.diagnostic or "réponse sans diagnostic") + (" (cache)" if resultat.depuis_cache else "")
+    prep.traces.append(Trace("vlm", f"{len(etat['images'])} photo(s)", sortie,
+                             0 if resultat.depuis_cache else (resultat.temps_ms or _chrono(debut))))
+    _signaler_trace(etat)
     return {"prep": prep, "resultat": resultat}
 
 
@@ -227,6 +254,7 @@ def construire_graphe():
             prep: Any
             resultat: Any
             erreur: str
+            rappel: Any
 
         g = StateGraph(Etat)
         for nom, fonction in NOEUDS.items():
@@ -251,10 +279,12 @@ def moteur_agent() -> str:
 
 
 def executer_agent(db: Session, question: str, question_vlm: str, langue: str, parcelle, message_id: int,
-                   images: list, photos_floues: list[str]):
-    """Lance l'agent. Renvoie (preparation, resultat du VLM ou None, erreur ou None)."""
+                   images: list, photos_floues: list[str], rappel=None):
+    """Lance l'agent. Renvoie (preparation, resultat du VLM ou None, erreur ou None).
+    rappel(evenement) est appelé à chaque étape (réponse en direct, étape 15)."""
     etat = {"db": db, "question": question, "question_vlm": question_vlm, "langue": langue, "parcelle": parcelle,
-            "message_id": message_id, "images": images, "photos_floues": photos_floues, "prep": Preparation()}
+            "message_id": message_id, "images": images, "photos_floues": photos_floues, "prep": Preparation(),
+            "rappel": rappel}
     try:
         final = construire_graphe().invoke(etat)
     except ImportError:
