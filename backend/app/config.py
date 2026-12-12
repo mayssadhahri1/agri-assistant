@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     vlm_max_mots: int = 700           # nombre maximum de tokens générés par réponse
     seuil_confiance: float = 0.5      # en dessous : la réponse est signalée comme douteuse
 
+    # --- RAG dans la réponse (cahier des charges F2) ---
+    rag_actif: bool = True            # False = l'assistant répond sans les documents
+    rag_nb_passages: int = 3          # nombre d'extraits de documents donnés au modèle
+    rag_distance_max: float = 0.65    # au-dessus : extrait trop éloigné de la question, ignoré
+    hf_home: str = ""                 # dossier du modèle d'embeddings (ex. D:\hf_cache si C: est plein)
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

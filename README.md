@@ -525,3 +525,26 @@ L'agriculteur voit le résultat dans sa conversation (`verification` dans chaque
 `expert_validations`, ajoute les colonnes `motif` et `traite_le`).
 
 **Tests :** `python test_etape7.py http://127.0.0.1:8001` (22 tests, Ollama doit tourner).
+
+## Étape 8 — Le RAG dans la réponse de l'assistant (F2)
+
+Avant de répondre, le backend cherche dans les **documents agricoles** (RAG de Nour :
+ChromaDB + `paraphrase-multilingual-MiniLM-L12-v2`) les 3 extraits les plus proches de
+la question (et de la culture de la parcelle). Ils sont donnés au VLM, et la réponse
+se termine par la liste numérotée **« Documents consultés »** ([1], [2]…).
+
+- Les extraits trop éloignés de la question (`RAG_DISTANCE_MAX`, 0,65) sont ignorés.
+- Chaque réponse garde ses sources (`sources` dans les messages, table `message_sources`).
+- `GET /assistant/etat` indique si le RAG marche (`rag`, `rag_extraits`, `rag_erreur`).
+- Si le RAG n'est pas installé, l'assistant répond quand même, sans documents.
+
+**Installation** (≈ 300 Mo de bibliothèques + 0,5 Go pour le modèle d'embeddings) :
+
+```powershell
+pip install --no-cache-dir -r requirements.txt
+python creer_admin.py
+```
+
+Mettre `HF_HOME=D:\hf_cache` dans `.env` si le disque C: est plein (modèle téléchargé au 1er démarrage).
+
+**Tests :** `python test_etape8.py http://127.0.0.1:8001`

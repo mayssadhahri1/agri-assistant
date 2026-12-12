@@ -5,7 +5,7 @@
 
 1. Ajoute les colonnes statut / valide_par / valide_le à la table users (si absentes).
    Les comptes qui existaient déjà sont marqués "valide" pour ne pas les bloquer.
-   Crée les tables manquantes (feedbacks, expert_validations…) et leurs nouvelles colonnes.
+   Crée les tables manquantes (feedbacks, expert_validations, message_sources…) et leurs nouvelles colonnes.
 2. Crée le compte administrateur (ou le remet admin + validé s'il existe déjà).
 """
 import sys
@@ -52,6 +52,16 @@ with engine.begin() as conn:
     if not deja_unique:
         conn.execute(text("ALTER TABLE expert_validations ADD UNIQUE KEY uq_validation_message (message_id)"))
 print("Tables de l'étape 7 prêtes (feedbacks, expert_validations).")
+
+# Étape 8 (F2) : message_sources garde les extraits de documents utilisés pour chaque réponse.
+# Si la table venait de schema.sql, document_id était obligatoire et la colonne source manquait.
+colonnes = {c["name"]: c for c in inspect(engine).get_columns("message_sources")}
+with engine.begin() as conn:
+    if not colonnes["document_id"]["nullable"]:
+        conn.execute(text("ALTER TABLE message_sources MODIFY document_id INT NULL"))
+    if "source" not in colonnes:
+        conn.execute(text("ALTER TABLE message_sources ADD COLUMN source VARCHAR(255) NULL AFTER document_id"))
+print("Table de l'étape 8 prête (message_sources).")
 
 # --- 2. Compte administrateur ---
 with SessionLocal() as db:

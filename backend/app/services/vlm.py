@@ -4,7 +4,8 @@ Le backend envoie à Ollama la question, les photos et le contexte de la parcell
 Le modèle répond en JSON (diagnostic, confiance, causes, actions...) et on en fait
 un texte clair, dans la langue de la question (fr ou ar).
 
-Ollama doit tourner sur le PC : https://ollama.com puis `ollama pull qwen2.5vl:3b`.
+Ollama doit tourner sur le PC : https://ollama.com puis `ollama pull qwen3-vl:2b-instruct`.
+F2 : des extraits de documents agricoles (RAG) peuvent être ajoutés à la question.
 """
 import base64
 import io
@@ -61,12 +62,24 @@ TITRES = {
     "fr": {"obs": "Ce que je vois", "diag": "Diagnostic probable", "conf": "confiance",
            "causes": "Causes possibles", "actions": "Ce que je conseille",
            "expert": "Quand contacter un expert", "questions": "Pour mieux vous aider",
-           "doute": "Je ne suis pas sûr de ce diagnostic : un expert va vérifier la réponse."},
+           "doute": "Je ne suis pas sûr de ce diagnostic : un expert va vérifier la réponse.",
+           "sources": "Documents consultés", "page": "page"},
     "ar": {"obs": "ما ألاحظه", "diag": "التشخيص المرجح", "conf": "درجة الثقة",
            "causes": "الأسباب المحتملة", "actions": "نصائحي",
            "expert": "متى تتصل بخبير", "questions": "لمساعدتك أكثر",
-           "doute": "لست متأكداً من هذا التشخيص: سيتحقق خبير من الإجابة."},
+           "doute": "لست متأكداً من هذا التشخيص: سيتحقق خبير من الإجابة.",
+           "sources": "الوثائق المرجعية", "page": "صفحة"},
 }
+
+
+# F2 : comment le modèle doit utiliser les extraits de documents
+CONSIGNE_DOCUMENTS = {
+    "fr": "Extraits de documents agricoles. Utilise-les s'ils répondent à la question, "
+          "sinon ignore-les. Ne cite rien qui n'y est pas :",
+    "ar": "مقتطفات من وثائق فلاحية. استعملها إذا كانت تجيب عن السؤال، وإلا تجاهلها. "
+          "لا تنسب إليها ما ليس فيها:",
+}
+TAILLE_EXTRAIT = 600   # caractères par extrait envoyé au modèle (temps de réponse sur CPU)
 
 
 class VLMIndisponible(Exception):
@@ -136,6 +149,27 @@ def _contexte(parcelle, photos_floues: list[str]) -> str:
     return "\n".join(lignes)
 
 
+def _documents(passages, langue: str) -> str:
+    if not passages:
+        return ""
+    lignes = [CONSIGNE_DOCUMENTS.get(langue, CONSIGNE_DOCUMENTS["fr"])]
+    for i, p in enumerate(passages, start=1):
+        page = f", page {p.page}" if p.page else ""
+        lignes.append(f"[{i}] ({p.source}{page}) {p.extrait[:TAILLE_EXTRAIT]}")
+    return "\n".join(lignes)
+
+
+def ligne_sources(passages, langue: str) -> str:
+    """Liste numérotée des documents consultés, ajoutée à la fin de la réponse.
+    Les numéros [1], [2]… sont ceux que le modèle peut citer dans ses conseils."""
+    if not passages:
+        return ""
+    t = TITRES.get(langue, TITRES["fr"])
+    lignes = [f"[{i}] {p.source}" + (f" ({t['page']} {p.page})" if p.page else "")
+              for i, p in enumerate(passages, start=1)]
+    return t["sources"] + " :\n" + "\n".join(lignes)
+
+
 # ---------------------------------------------------------------- mise en forme
 def _liste(valeur) -> list[str]:
     if isinstance(valeur, list):
@@ -182,10 +216,14 @@ def mettre_en_forme(donnees: dict, langue: str) -> tuple[str, str | None, float 
 
 # ---------------------------------------------------------------- appel principal
 def repondre(question: str, langue: str, images: list[Image.Image], parcelle=None,
-             photos_floues: list[str] | None = None) -> ReponseVLM:
-    """Envoie la question et les photos au VLM et renvoie la réponse mise en forme."""
+             photos_floues: list[str] | None = None, passages=None) -> ReponseVLM:
+    """Envoie la question, les photos et les extraits de documents (F2) au VLM
+    et renvoie la réponse mise en forme."""
+    passages = passages or []
     contexte = _contexte(parcelle, photos_floues or [])
-    texte = (f"Contexte de la parcelle :\n{contexte}\n\n" if contexte else "") + f"Question : {question}"
+    documents = _documents(passages, langue)
+    texte = (f"Contexte de la parcelle :\n{contexte}\n\n" if contexte else "") \
+        + (f"{documents}\n\n" if documents else "") + f"Question : {question}"
     message_user = {"role": "user", "content": texte}
     if images:
         message_user["images"] = [image_en_base64(img) for img in images]
@@ -215,5 +253,8 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
         return ReponseVLM(contenu=brut or "…", diagnostic=None, confiance=None, temps_ms=temps_ms)
 
     contenu, diagnostic, confiance = mettre_en_forme(donnees, langue)
+    sources = ligne_sources(passages, langue)
+    if contenu and sources:
+        contenu += "\n\n" + sources
     return ReponseVLM(contenu=contenu or brut, diagnostic=diagnostic, confiance=confiance,
                       temps_ms=temps_ms, details=donnees)

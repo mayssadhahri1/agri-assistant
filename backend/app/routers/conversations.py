@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, ExpertValidation, Feedback, Message, Parcelle, Photo, User
+from ..models import Conversation, ExpertValidation, Feedback, Message, MessageSource, Parcelle, Photo, User
 from ..schemas import (
     AvisIn,
     AvisOut,
@@ -15,9 +15,11 @@ from ..schemas import (
     PhotoOut,
     ProblemePhoto,
     QuestionOut,
+    SourceOut,
     VerificationOut,
 )
 from ..security import get_current_user
+from ..services.documents import chercher_passages
 from ..services.expert import confiance_trop_basse, envoyer_a_expert
 from ..services.langue import detecter_langue
 from ..services.photos import (
@@ -67,6 +69,7 @@ def message_out(message: Message) -> MessageOut:
         photos=[photo_out(p) for p in message.photos],
         avis_utile=avis.utile if avis else None,
         verification=verification_out(message.validation),
+        sources=[SourceOut(source=x.source, page=x.page, extrait=x.extrait) for x in message.sources],
     )
 
 
@@ -199,6 +202,9 @@ async def poser_question(
     # 3) Réponse de l'assistant (VLM via Ollama). Si Ollama ne répond pas,
     #    la question reste enregistrée et on renvoie un message clair.
     parcelle = db.get(Parcelle, conv.parcelle_id) if conv.parcelle_id else None
+    # F2 : extraits des documents agricoles proches de la question (liste vide si RAG absent)
+    passages = await run_in_threadpool(chercher_passages, question.strip(),
+                                       parcelle.culture if parcelle else None)
     try:
         resultat = await run_in_threadpool(
             repondre,
@@ -207,6 +213,7 @@ async def poser_question(
             [image for _, image, _ in images],
             parcelle,
             [p.fichier for p in a_reprendre],
+            passages,
         )
     except VLMIndisponible as e:
         return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
@@ -223,6 +230,8 @@ async def poser_question(
     )
     db.add(reponse)
     db.flush()  # pour obtenir reponse.id
+    for p in passages:  # F2 : garder la trace des documents consultés
+        db.add(MessageSource(message_id=reponse.id, source=p.source, page=p.page, extrait=p.extrait[:2000]))
     # F7 : réponse peu sûre -> elle part directement dans la file de l'expert
     if confiance_trop_basse(resultat.confiance):
         envoyer_a_expert(db, reponse, "confiance_basse")

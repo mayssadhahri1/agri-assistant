@@ -81,6 +81,10 @@ class Message(Base):
     feedbacks: Mapped[list["Feedback"]] = relationship(
         order_by="Feedback.id", cascade="all, delete-orphan", passive_deletes=True
     )
+    # F2 : extraits de documents donnés au modèle pour cette réponse
+    sources: Mapped[list["MessageSource"]] = relationship(
+        order_by="MessageSource.id", cascade="all, delete-orphan", passive_deletes=True
+    )
     validation: Mapped["ExpertValidation | None"] = relationship(
         back_populates="message", uselist=False, cascade="all, delete-orphan", passive_deletes=True
     )
@@ -133,3 +137,16 @@ class ExpertValidation(Base):
 
     message: Mapped[Message] = relationship(back_populates="validation")
     expert: Mapped[User | None] = relationship()
+
+
+class MessageSource(Base):
+    """F2 : un extrait de document (RAG) utilisé pour une réponse (table message_sources)."""
+
+    __tablename__ = "message_sources"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    document_id: Mapped[int | None] = mapped_column(Integer)  # table documents (plus tard, F8)
+    source: Mapped[str | None] = mapped_column(String(255))   # nom du PDF
+    page: Mapped[int | None] = mapped_column(Integer)
+    extrait: Mapped[str | None] = mapped_column(Text)

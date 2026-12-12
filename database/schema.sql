@@ -95,7 +95,8 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE TABLE IF NOT EXISTS message_sources (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   message_id   INT NOT NULL,
-  document_id  INT NOT NULL,
+  document_id  INT NULL,
+  source       VARCHAR(255) NULL,       -- nom du PDF (RAG ChromaDB)
   page         INT NULL,
   extrait      TEXT NULL,
   FOREIGN KEY (message_id)  REFERENCES messages(id)  ON DELETE CASCADE,

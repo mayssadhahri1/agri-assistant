@@ -176,6 +176,13 @@ class PhotoOut(BaseModel):
     qualite_ok: bool | None = None
 
 
+class SourceOut(BaseModel):
+    """F2 : extrait de document utilisé pour la réponse."""
+    source: str | None = None
+    page: int | None = None
+    extrait: str | None = None
+
+
 class VerificationOut(BaseModel):
     """Ce que l'agriculteur voit de la vérification par l'expert."""
     statut: StatutExpert
@@ -197,6 +204,7 @@ class MessageOut(BaseModel):
     photos: list[PhotoOut] = []
     avis_utile: bool | None = None                 # F7 : avis de l'agriculteur (réponses seulement)
     verification: VerificationOut | None = None    # F7 : vérification par un expert
+    sources: list[SourceOut] = []                  # F2 : documents consultés (RAG)
 
 
 class ProblemePhoto(BaseModel):
@@ -291,6 +299,9 @@ class EtatAssistant(BaseModel):
     modele: str               # modèle configuré (VLM_MODELE)
     modele_installe: bool
     modeles: list[str] = []
+    rag: bool = False         # F2 : recherche dans les documents disponible ?
+    rag_extraits: int = 0     # nombre d'extraits indexés dans ChromaDB
+    rag_erreur: str | None = None
 
 
 # =====================================================================

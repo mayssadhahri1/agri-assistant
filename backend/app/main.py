@@ -1,11 +1,18 @@
+import os
+
 from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from .config import settings
 from .database import get_db
 from .routers import admin, assistant, auth, comptes, conversations, expert, parcelles
 from .services.photos import UPLOAD_DIR
+
+# F2 : dossier du modèle d'embeddings du RAG (à mettre sur D: si le disque C: est plein)
+if settings.hf_home:
+    os.environ.setdefault("HF_HOME", settings.hf_home)
 
 app = FastAPI(
     title="Assistant agricole intelligent (VLM + RAG)",
