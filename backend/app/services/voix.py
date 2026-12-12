@@ -6,12 +6,18 @@
   Il faut internet ; si ça ne marche pas, l'assistant reste utilisable à l'écrit.
 """
 import asyncio
-import io
+import logging
 import re
+import tempfile
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..config import settings
+
+log = logging.getLogger("uvicorn.error")
+# Fichiers audio temporaires à côté des photos (sur D:, pas dans le dossier temporaire de C:)
+DOSSIER_TMP = Path(__file__).resolve().parents[2] / "uploads" / "tmp"
 
 EXTENSIONS_AUDIO = {".mp3", ".wav", ".m4a", ".ogg", ".oga", ".opus", ".webm", ".aac", ".flac", ".mp4"}
 MAX_AUDIO_OCTETS = 10 * 1024 * 1024   # 10 Mo (environ 10 minutes en mp3)
@@ -64,20 +70,33 @@ def transcrire(octets: bytes) -> Transcription:
         raise AudioInvalide("Fichier audio vide")
     modele = _modele_whisper()
     debut = time.perf_counter()
+    DOSSIER_TMP.mkdir(parents=True, exist_ok=True)
+    # Whisper lit l'audio depuis un fichier (plus fiable qu'un objet en mémoire avec PyAV)
+    with tempfile.NamedTemporaryFile(suffix=".audio", dir=DOSSIER_TMP, delete=False) as f:
+        f.write(octets)
+        chemin = f.name
 
-    def lancer(langue=None):
-        segments, info = modele.transcribe(io.BytesIO(octets), language=langue, beam_size=1, vad_filter=True)
+    def lancer(langue=None, vad=True):
+        segments, info = modele.transcribe(chemin, language=langue, beam_size=1, vad_filter=vad)
         return " ".join(s.text.strip() for s in segments).strip(), info
 
     try:
-        texte, info = lancer()
+        try:
+            texte, info = lancer()
+        except Exception:
+            # Le filtre de silence (VAD) peut échouer selon les versions : 2e essai sans lui
+            log.exception("Whisper avec filtre de silence : erreur, nouvel essai sans")
+            texte, info = lancer(vad=False)
         if info.language not in ("fr", "ar"):
             # Le tunisien est parfois pris pour une autre langue : on force l'arabe
-            texte, info = lancer("ar")
+            texte, info = lancer("ar", vad=False)
     except VoixIndisponible:
         raise
     except Exception as e:
-        raise AudioInvalide(f"Audio illisible ({type(e).__name__})")
+        log.exception("Transcription impossible")
+        raise AudioInvalide(f"Audio illisible ({type(e).__name__} : {str(e)[:200]})")
+    finally:
+        Path(chemin).unlink(missing_ok=True)
     if not texte:
         raise AudioInvalide("Aucune parole reconnue dans l'enregistrement")
     return Transcription(texte=texte, langue=info.language, duree_s=round(info.duration, 1),
