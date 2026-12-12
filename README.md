@@ -622,3 +622,22 @@ L'outil `historique` de l'agent donne au modèle les 5 derniers traitements et l
 avec « il y a N jours » (ex. « fongicide il y a 14 jours » → l'assistant en tient compte).
 
 **Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape12.py http://127.0.0.1:8001` (15 tests).
+
+## Étape 13 — RAG complet (F2) : Word, pages web, recherche hybride, filtres
+
+- **Types de documents :** PDF, **Word (.docx)** (paragraphes + tableaux) et **pages web** (texte visible, sans menus ni scripts).
+- **Métadonnées :** culture, région, saison (`printemps`, `ete`, `automne`, `hiver`, `toute_annee`), langue, thème.
+  Un document sans culture/région/saison est **général** : il passe tous les filtres.
+- **Recherche hybride :** sémantique (ChromaDB) + **mots-clés BM25** (noms précis : « Phytophthora »),
+  fusionnées par *Reciprocal Rank Fusion*. L'assistant l'utilise avec la culture de la parcelle comme filtre.
+
+| Route | Qui | Rôle |
+|---|---|---|
+| `POST /documents` | admin, expert | PDF **ou Word**, avec culture, région, saison, langue, thème |
+| `POST /documents/web` | admin, expert | `{"url": "https://...", "culture": "olivier"}` |
+| `PATCH /documents/{id}` | admin, expert | changer les métadonnées (réindexation automatique) |
+| `POST /documents/recherche` | connecté | `{"question": "...", "culture": "tomate", "saison": "printemps", "mode": "hybride"}` |
+
+**Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `python-docx` et `rank-bm25`), puis `python creer_admin.py`.
+
+**Tests :** `python test_etape13.py http://127.0.0.1:8001` (rapide, sans Ollama ; internet pour la page web).

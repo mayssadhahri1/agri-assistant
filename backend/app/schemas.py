@@ -456,10 +456,49 @@ class DocumentOut(BaseModel):
     culture: str | None = None
     theme: str | None = None
     langue: Langue | None = None
+    region: str | None = None
+    saison: str | None = None
     statut: Literal["en_attente", "indexe", "erreur"]
     nb_chunks: int
     uploaded_by: int | None = None
     created_at: datetime
+
+
+Saison = Literal["printemps", "ete", "automne", "hiver", "toute_annee"]
+
+
+class DocumentInfos(BaseModel):
+    """Étape 13 : métadonnées d'un document (servent aux filtres de la recherche)."""
+    titre: str | None = Field(default=None, max_length=255)
+    culture: Culture | Literal["toutes"] | None = None
+    theme: str | None = Field(default=None, max_length=100)
+    langue: Langue | None = None
+    region: str | None = Field(default=None, max_length=100, description="Ex. : Sahel, Cap Bon, Sud")
+    saison: Saison | None = None
+
+
+class DocumentWebIn(DocumentInfos):
+    url: str = Field(min_length=10, max_length=255, pattern=r"^https?://")
+
+
+class RechercheIn(BaseModel):
+    question: str = Field(min_length=2, max_length=2000)
+    culture: Culture | None = None
+    region: str | None = None
+    saison: Saison | None = None
+    langue: Langue | None = None
+    mode: Literal["hybride", "semantique", "mots_cles"] = "hybride"
+    nb: int = Field(default=5, ge=1, le=10)
+
+
+class ResultatOut(BaseModel):
+    source: str
+    page: int | None = None
+    extrait: str
+    culture: str | None = None
+    distance: float | None = None
+    score_bm25: float | None = None
+    score: float
 
 
 class MaladieFrequente(BaseModel):

@@ -66,6 +66,13 @@ print("Table de l'étape 9 prête (agent_traces).")  # créée par create_all si
 print("Table de l'étape 11 prête (documents).")
 print("Table de l'étape 12 prête (traitements).")
 
+# Étape 13 : saison des documents (filtres de la recherche)
+colonnes = {c["name"] for c in inspect(engine).get_columns("documents")}
+with engine.begin() as conn:
+    if "saison" not in colonnes:
+        conn.execute(text("ALTER TABLE documents ADD COLUMN saison VARCHAR(20) NULL AFTER region"))
+print("Table de l'étape 13 prête (documents.saison).")
+
 # --- 2. Compte administrateur ---
 with SessionLocal() as db:
     admin = db.scalar(select(User).where(User.email == email))

@@ -50,28 +50,21 @@ def etat_rag() -> tuple[bool, int, str | None]:
 
 
 def chercher_passages(question: str, culture: str | None = None) -> list[Passage]:
-    """Les extraits de documents les plus proches de la question (liste vide si rien de pertinent)."""
+    """Les extraits de documents les plus proches de la question (liste vide si rien de pertinent).
+    Étape 13 : recherche hybride (sens + mots-clés) filtrée sur la culture de la parcelle."""
     if not settings.rag_actif or _charger() is None:
         return []
-    requete = f"{question} ({culture})" if culture else question  # la culture aide la recherche
     try:
-        resultat = _retrieve(requete, top_k=settings.rag_nb_passages)
+        from .recherche import rechercher
+        resultats = rechercher(question, culture=culture, nb=settings.rag_nb_passages)
     except Exception as e:
         log.warning("Recherche RAG impossible : %s", e)
         return []
     passages = []
-    for p in resultat.get("passages", []):
-        distance = p.get("score_distance")
-        if distance is not None and distance > settings.rag_distance_max:
-            continue  # extrait trop éloigné : il risque d'induire le modèle en erreur
-        extrait = " ".join(str(p.get("contenu") or "").split())
+    for r in resultats:
+        extrait = " ".join(r.extrait.split())
         if any(extrait == deja.extrait for deja in passages):
             continue  # même morceau indexé deux fois : on ne le garde qu'une fois
-        page = p.get("page")
-        passages.append(Passage(
-            source=str(p.get("source") or "document"),
-            page=page if isinstance(page, int) else None,
-            extrait=extrait,  # espaces et retours à la ligne nettoyés
-            distance=distance,
-        ))
+        passages.append(Passage(source=r.source, page=r.page if isinstance(r.page, int) else None,
+                                extrait=extrait, distance=r.distance))
     return passages

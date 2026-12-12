@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS documents (
   theme        VARCHAR(100) NULL,
   langue       ENUM('fr','ar') NULL,
   region       VARCHAR(100) NULL,
+  saison       VARCHAR(20) NULL,             -- printemps, ete, automne, hiver, toute_annee
   statut       ENUM('en_attente','indexe','erreur') NOT NULL DEFAULT 'en_attente',
   nb_chunks    INT NOT NULL DEFAULT 0,
   uploaded_by  INT NULL,

@@ -120,11 +120,16 @@ def add_documents(chunks):
 
         ids.append(generate_document_id(chunk))
 
-        metadatas.append({
+        metadata = {
             "source": str(chunk["source"]),
             "page": int(chunk["page"]),
             "chunk_index": int(chunk["chunk_index"])
-        })
+        }
+        # Étape 13 : métadonnées en plus pour les filtres (culture, région, saison, langue...)
+        for cle in ("culture", "region", "saison", "langue", "theme", "titre", "type"):
+            if chunk.get(cle) not in (None, ""):
+                metadata[cle] = str(chunk[cle])
+        metadatas.append(metadata)
 
     # Enregistrement dans ChromaDB
     collection.upsert(
