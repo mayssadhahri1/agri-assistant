@@ -548,3 +548,22 @@ python creer_admin.py
 Mettre `HF_HOME=D:\hf_cache` dans `.env` si le disque C: est plein (modèle téléchargé au 1er démarrage).
 
 **Tests :** `python test_etape8.py http://127.0.0.1:8001`
+
+## Étape 9 — L'agent : historique, météo, maladies, documents (F3)
+
+Avant d'appeler le VLM, un **agent** lance des outils, dans cet ordre :
+
+| Outil | Ce qu'il fait | Quand |
+|---|---|---|
+| `historique` | 3 derniers diagnostics de la même parcelle | parcelle choisie |
+| `meteo` | météo actuelle + 3 jours ([Open-Meteo](https://open-meteo.com), gratuit, sans clé) | la parcelle a une latitude et une longitude |
+| `maladie` | risque de maladies selon la culture et la météo (**règles indicatives**, pas un modèle entraîné) | météo disponible |
+| `rag` | extraits des documents agricoles (étape 8) | toujours |
+| `vlm` | réponse finale avec tout ce qui précède | toujours |
+
+- La réponse contient une partie **« Météo et risques »** (pluie prévue → ne pas pulvériser, vent fort…).
+- Chaque réponse garde ce que l'agent a fait : `outils` dans les messages, table `agent_traces`.
+- Un outil en panne (pas d'internet…) n'empêche pas la réponse.
+- `GET /parcelles/{id}/meteo` : météo et risques d'une parcelle, sans poser de question.
+
+**Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape9.py http://127.0.0.1:8001`.

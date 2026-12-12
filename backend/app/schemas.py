@@ -183,6 +183,14 @@ class SourceOut(BaseModel):
     extrait: str | None = None
 
 
+class OutilOut(BaseModel):
+    """F3 : un outil lancé par l'agent (dans l'ordre)."""
+    outil: Literal["historique", "meteo", "maladie", "rag", "vlm"]
+    succes: bool
+    resultat: str | None = None
+    duree_ms: int | None = None
+
+
 class VerificationOut(BaseModel):
     """Ce que l'agriculteur voit de la vérification par l'expert."""
     statut: StatutExpert
@@ -205,6 +213,7 @@ class MessageOut(BaseModel):
     avis_utile: bool | None = None                 # F7 : avis de l'agriculteur (réponses seulement)
     verification: VerificationOut | None = None    # F7 : vérification par un expert
     sources: list[SourceOut] = []                  # F2 : documents consultés (RAG)
+    outils: list[OutilOut] = []                    # F3 : ce que l'agent a fait avant de répondre
 
 
 class ProblemePhoto(BaseModel):
@@ -292,6 +301,34 @@ class DossierExpert(BaseModel):
     correction: str | None = None
     expert_nom: str | None = None
     traite_le: datetime | None = None
+
+
+class JourMeteo(BaseModel):
+    date: str
+    t_min: float | None = None
+    t_max: float | None = None
+    pluie_mm: float | None = None
+    proba_pluie: int | None = None
+    humidite: int | None = None
+
+
+class RisqueOut(BaseModel):
+    maladie: str
+    niveau: Literal["élevé", "moyen"]
+    raison: str
+
+
+class MeteoParcelleOut(BaseModel):
+    """F3 : météo de la parcelle et risques de maladies (règles indicatives)."""
+    parcelle_id: int
+    culture: str
+    resume: str
+    temperature: float | None = None
+    humidite: int | None = None
+    vent: float | None = None
+    jours: list[JourMeteo] = []
+    conseils: list[str] = []
+    risques: list[RisqueOut] = []
 
 
 class EtatAssistant(BaseModel):

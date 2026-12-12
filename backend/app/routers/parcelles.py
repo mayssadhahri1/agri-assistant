@@ -1,11 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Conversation, Parcelle, User
-from ..schemas import ConversationDetail, Culture, ParcelleIn, ParcelleOut, ParcelleUpdate
+from ..schemas import (
+    ConversationDetail, Culture, JourMeteo, MeteoParcelleOut, ParcelleIn, ParcelleOut, ParcelleUpdate, RisqueOut,
+)
 from ..security import get_current_user
+from ..services.maladies import evaluer_risques
+from ..services.meteo import MeteoIndisponible, conseils_traitement, lire_meteo
 
 router = APIRouter(prefix="/parcelles", tags=["Parcelles"])
 
@@ -85,3 +90,29 @@ def historique_parcelle(parcelle_id: int, user: User = Depends(get_current_user)
         .order_by(Conversation.created_at.desc(), Conversation.id.desc())
     ).all()
     return [conversation_detail(c) for c in convs]
+
+
+# ---------- F3 : météo de la parcelle et risques de maladies ----------
+@router.get("/{parcelle_id}/meteo", response_model=MeteoParcelleOut)
+async def meteo_parcelle(parcelle_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Météo actuelle + prévision (Open-Meteo) et risques de maladies (règles indicatives).
+    La parcelle doit avoir une latitude et une longitude."""
+    parcelle = get_parcelle_autorisee(parcelle_id, user, db)
+    if parcelle.latitude is None or parcelle.longitude is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Ajoutez la latitude et la longitude de la parcelle pour avoir la météo")
+    try:
+        meteo = await run_in_threadpool(lire_meteo, float(parcelle.latitude), float(parcelle.longitude))
+    except MeteoIndisponible as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+    return MeteoParcelleOut(
+        parcelle_id=parcelle.id,
+        culture=parcelle.culture,
+        resume=meteo.resume(),
+        temperature=meteo.temperature,
+        humidite=meteo.humidite,
+        vent=meteo.vent,
+        jours=[JourMeteo(**j.__dict__) for j in meteo.jours],
+        conseils=conseils_traitement(meteo),
+        risques=[RisqueOut(**r.__dict__) for r in evaluer_risques(parcelle.culture, meteo)],
+    )

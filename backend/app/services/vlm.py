@@ -219,12 +219,14 @@ def mettre_en_forme(donnees: dict, langue: str) -> tuple[str, str | None, float 
 
 # ---------------------------------------------------------------- appel principal
 def repondre(question: str, langue: str, images: list[Image.Image], parcelle=None,
-             photos_floues: list[str] | None = None, passages=None) -> ReponseVLM:
+             photos_floues: list[str] | None = None, passages=None, infos_agent: str = "") -> ReponseVLM:
     """Envoie la question, les photos et les extraits de documents (F2) au VLM
     et renvoie la réponse mise en forme."""
     passages = passages or []
     contexte = _contexte(parcelle, photos_floues or [])
     documents = _documents(passages, langue)
+    if infos_agent:  # F3 : météo, risques de maladies, historique trouvés par l'agent
+        contexte = (contexte + "\n" if contexte else "") + infos_agent
     texte = (f"Contexte de la parcelle :\n{contexte}\n\n" if contexte else "") \
         + (f"{documents}\n\n" if documents else "") + f"Question : {question}"
     message_user = {"role": "user", "content": texte}

@@ -5,7 +5,7 @@
 
 1. Ajoute les colonnes statut / valide_par / valide_le à la table users (si absentes).
    Les comptes qui existaient déjà sont marqués "valide" pour ne pas les bloquer.
-   Crée les tables manquantes (feedbacks, expert_validations, message_sources…) et leurs nouvelles colonnes.
+   Crée les tables manquantes (feedbacks, expert_validations, message_sources, agent_traces…) et leurs nouvelles colonnes.
 2. Crée le compte administrateur (ou le remet admin + validé s'il existe déjà).
 """
 import sys
@@ -62,6 +62,7 @@ with engine.begin() as conn:
     if "source" not in colonnes:
         conn.execute(text("ALTER TABLE message_sources ADD COLUMN source VARCHAR(255) NULL AFTER document_id"))
 print("Table de l'étape 8 prête (message_sources).")
+print("Table de l'étape 9 prête (agent_traces).")  # créée par create_all si absente
 
 # --- 2. Compte administrateur ---
 with SessionLocal() as db:

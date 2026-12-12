@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     rag_distance_max: float = 0.65    # au-dessus : extrait trop éloigné de la question, ignoré
     hf_home: str = ""                 # dossier du modèle d'embeddings (ex. D:\hf_cache si C: est plein)
 
+    # --- Agent : outils météo, maladies, historique (cahier des charges F3) ---
+    meteo_url: str = "https://api.open-meteo.com/v1/forecast"   # gratuit, sans clé
+    meteo_timeout_s: int = 8
+    meteo_jours: int = 3              # jours de prévision donnés à l'assistant
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

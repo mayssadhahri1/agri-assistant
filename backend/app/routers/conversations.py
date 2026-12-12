@@ -1,10 +1,12 @@
+import time
+
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, ExpertValidation, Feedback, Message, MessageSource, Parcelle, Photo, User
+from ..models import AgentTrace, Conversation, ExpertValidation, Feedback, Message, MessageSource, Parcelle, Photo, User
 from ..schemas import (
     AvisIn,
     AvisOut,
@@ -14,12 +16,13 @@ from ..schemas import (
     MessageOut,
     PhotoOut,
     ProblemePhoto,
+    OutilOut,
     QuestionOut,
     SourceOut,
     VerificationOut,
 )
 from ..security import get_current_user
-from ..services.documents import chercher_passages
+from ..services.agent import Trace, lignes_agent, preparer
 from ..services.expert import confiance_trop_basse, envoyer_a_expert
 from ..services.langue import detecter_langue
 from ..services.photos import (
@@ -70,6 +73,8 @@ def message_out(message: Message) -> MessageOut:
         avis_utile=avis.utile if avis else None,
         verification=verification_out(message.validation),
         sources=[SourceOut(source=x.source, page=x.page, extrait=x.extrait) for x in message.sources],
+        outils=[OutilOut(outil=t.outil, succes=t.succes, resultat=t.sortie, duree_ms=t.duree_ms)
+                for t in message.traces],
     )
 
 
@@ -202,9 +207,10 @@ async def poser_question(
     # 3) Réponse de l'assistant (VLM via Ollama). Si Ollama ne répond pas,
     #    la question reste enregistrée et on renvoie un message clair.
     parcelle = db.get(Parcelle, conv.parcelle_id) if conv.parcelle_id else None
-    # F2 : extraits des documents agricoles proches de la question (liste vide si RAG absent)
-    passages = await run_in_threadpool(chercher_passages, question.strip(),
-                                       parcelle.culture if parcelle else None)
+    # F3 : l'agent lance ses outils (historique, météo, maladies, documents) avant le VLM
+    prep = await run_in_threadpool(preparer, db, question.strip(), parcelle, message.id)
+    passages = prep.passages
+    debut_vlm = time.perf_counter()
     try:
         resultat = await run_in_threadpool(
             repondre,
@@ -214,15 +220,23 @@ async def poser_question(
             parcelle,
             [p.fichier for p in a_reprendre],
             passages,
+            prep.infos_pour_modele(),
         )
     except VLMIndisponible as e:
         return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
                            assistant_erreur=str(e))
 
+    prep.traces.append(Trace("vlm", f"{len(images)} photo(s)", resultat.diagnostic or "réponse sans diagnostic",
+                             resultat.temps_ms or int((time.perf_counter() - debut_vlm) * 1000)))
+    contenu = resultat.contenu
+    infos = lignes_agent(prep, message.langue or "fr")
+    if infos:  # météo et risques, ajoutés avant la liste des documents
+        contenu = contenu.replace("\n\nDocuments consultés", f"\n\n{infos}\n\nDocuments consultés", 1) \
+            if "\n\nDocuments consultés" in contenu else f"{contenu}\n\n{infos}"
     reponse = Message(
         conversation_id=conv.id,
         role="assistant",
-        contenu=resultat.contenu,
+        contenu=contenu,
         langue=message.langue,
         diagnostic=resultat.diagnostic,
         confiance=resultat.confiance,
@@ -230,6 +244,9 @@ async def poser_question(
     )
     db.add(reponse)
     db.flush()  # pour obtenir reponse.id
+    for ordre, t in enumerate(prep.traces, start=1):  # F3 : ce que l'agent a fait
+        db.add(AgentTrace(message_id=reponse.id, ordre=ordre, outil=t.outil, entree=t.entree[:2000],
+                          sortie=t.sortie[:2000], duree_ms=t.duree_ms, succes=t.succes))
     for p in passages:  # F2 : garder la trace des documents consultés
         db.add(MessageSource(message_id=reponse.id, source=p.source, page=p.page, extrait=p.extrait[:2000]))
     # F7 : réponse peu sûre -> elle part directement dans la file de l'expert

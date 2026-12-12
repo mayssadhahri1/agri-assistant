@@ -81,6 +81,10 @@ class Message(Base):
     feedbacks: Mapped[list["Feedback"]] = relationship(
         order_by="Feedback.id", cascade="all, delete-orphan", passive_deletes=True
     )
+    # F3 : outils lancés par l'agent pour cette réponse
+    traces: Mapped[list["AgentTrace"]] = relationship(
+        order_by="AgentTrace.ordre", cascade="all, delete-orphan", passive_deletes=True
+    )
     # F2 : extraits de documents donnés au modèle pour cette réponse
     sources: Mapped[list["MessageSource"]] = relationship(
         order_by="MessageSource.id", cascade="all, delete-orphan", passive_deletes=True
@@ -150,3 +154,22 @@ class MessageSource(Base):
     source: Mapped[str | None] = mapped_column(String(255))   # nom du PDF
     page: Mapped[int | None] = mapped_column(Integer)
     extrait: Mapped[str | None] = mapped_column(Text)
+
+
+OUTILS_AGENT = ("maladie", "vlm", "rag", "meteo", "historique")
+
+
+class AgentTrace(Base):
+    """F3 : un outil lancé par l'agent pour une réponse (table agent_traces)."""
+
+    __tablename__ = "agent_traces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    ordre: Mapped[int] = mapped_column(Integer)
+    outil: Mapped[str] = mapped_column(Enum(*OUTILS_AGENT))
+    entree: Mapped[str | None] = mapped_column(Text)
+    sortie: Mapped[str | None] = mapped_column(Text)
+    duree_ms: Mapped[int | None] = mapped_column(Integer)
+    succes: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
