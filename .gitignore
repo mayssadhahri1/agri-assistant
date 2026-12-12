@@ -6,6 +6,13 @@ __pycache__/
 uploads/
 .vscode/
 .idea/
-emails_dev/
 reponse_vocale_test.mp3
 .pytest_cache/
+
+# Base vectorielle ChromaDB : recréée au démarrage à partir de backend/documents
+backend/vector_db/
+# Fichiers produits en local
+*.mp3
+node_modules/
+dist/
+Claude outputs/

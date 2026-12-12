@@ -1,9 +1,9 @@
-# 🌱 Assistant agricole intelligent (VLM + RAG)
+#  Assistant agricole intelligent (VLM + RAG)
 
 3
 Un, « ChatGPT de l'agriculteur » : l'agriculteur envoie une photo et pose une question en français ou en arabe. L'application analyse les images et fournit des conseils agricoles fiables, basés sur des documents et des sources.
 
-## 🏗️ Structure du projet
+##  Structure du projet
 
 ```text
 agri-assistant/
@@ -30,7 +30,7 @@ agri-assistant/
     │   └── agriculture/
     │       └── guide_pratique_olivier.pdf
     │
-    ├── vector_db/
+    ├── vector_db/          (créé au démarrage, hors dépôt)
     ├── uploads/
     │   └── photos/
     │
@@ -217,11 +217,9 @@ Fonctionnalités :
 - Consultation des statistiques de la collection.
 - Suppression des chunks associés à un document.
 
-Le stockage est effectué dans :
-
-```text
-backend/vector_db/
-```
+Le stockage est effectué dans `backend/vector_db/`. Ce dossier n'est pas dans le dépôt : au premier
+démarrage, si la base est vide, l'API indexe toute seule les PDF de `backend/documents/agriculture`
+(réglage `RAG_INDEXATION_AUTO`). Les documents ajoutés depuis le dashboard se réindexent avec le bouton « Réindexer ».
 
 ## 6. Indexation des documents
 
@@ -448,16 +446,7 @@ tant qu'un administrateur ne l'a pas accepté.
 | PATCH | /admin/users/{id}/valider | Accepter un compte |
 | PATCH | /admin/users/{id}/refuser | Refuser un compte |
 
-### Validation par email (boutons Accepter / Refuser)
-1. À chaque inscription, chaque admin reçoit un email avec la fiche du compte et deux boutons.
-2. Le bouton ouvre une page de confirmation (`/comptes/decision`) : rien ne change avant le clic sur « Confirmer ».
-3. Après la décision, la personne reçoit un email « compte validé » ou « inscription refusée ».
-
-Le lien est signé (JWT) et valable 72 h ; un lien déjà utilisé ou falsifié ne change rien.
-
-**Emails** : si `SMTP_HOST` est vide dans `.env`, les emails ne partent pas : ils sont gardés dans
-`backend/emails_dev/` et visibles sur http://127.0.0.1:8000/dev/emails. Pour un vrai envoi, remplir
-`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (voir `.env.example`).
+La validation se fait depuis le dashboard web (page « Comptes »).
 
 ### Mise à jour d'une base existante + compte admin
 ```powershell
@@ -468,7 +457,6 @@ Le script ajoute les nouvelles colonnes (les anciens comptes restent « valide �
 
 ### Autres corrections
 - `database/schema.sql` : colonne `statut` ajoutée.
-- Tests automatiques : `python test_auth.py` (31 tests) et `python test_api.py`.
 
 ## Étape 5 — Profil, mot de passe et statistiques admin
 
@@ -476,15 +464,10 @@ Le script ajoute les nouvelles colonnes (les anciens comptes restent « valide �
 |---|---|---|
 | PATCH | /auth/me | Modifier son nom, son téléphone ou sa langue |
 | POST | /auth/me/mot-de-passe | Changer son mot de passe (ancien + nouveau) |
-| POST | /auth/mot-de-passe-oublie | Envoie un lien par email (valable 1 h, usage unique) |
-| POST | /auth/reinitialiser-mot-de-passe | Nouveau mot de passe avec le token du lien (appli mobile) |
-| GET/POST | /comptes/mot-de-passe | Page web ouverte depuis l'email |
 | GET | /admin/stats | Statistiques : comptes, parcelles, questions, photos, satisfaction (admin) |
 
-- La réponse de « mot de passe oublié » est toujours la même : on ne révèle pas si un email est inscrit.
 - Routes RAG protégées : `/rag/index`, `/rag/index-all`, `/rag/stats` réservées à l'admin et à l'expert ;
   `/rag/search` demande d'être connecté.
-- Tests : `python test_etape5.py` (21 tests).
 
 ## Étape 6 — Réponse de l'assistant (VLM via Ollama)
 `POST /conversations/{id}/messages` renvoie maintenant la réponse de l'assistant (champ `reponse`),
@@ -501,7 +484,6 @@ enregistrée dans l'historique avec `diagnostic`, `confiance` et `temps_reponse_
 - Confiance < `SEUIL_CONFIANCE` (0,5) : la réponse le signale (sera envoyée à l'expert à l'étape F7).
 - Si Ollama est arrêté ou le modèle absent : la question est enregistrée et `assistant_erreur` explique quoi faire.
 - Réglages dans `.env` : `OLLAMA_URL`, `VLM_MODELE`, `VLM_TIMEOUT_S`.
-- Tester sans modèle : `python faux_ollama.py` (imite Ollama), puis `python test_etape6.py`.
 
 ## Étape 7 — Avis de l'agriculteur et vérification par un expert (F7)
 
@@ -524,8 +506,6 @@ L'agriculteur voit le résultat dans sa conversation (`verification` dans chaque
 **Mise à jour de la base :** relancer `python creer_admin.py` (crée `feedbacks` et
 `expert_validations`, ajoute les colonnes `motif` et `traite_le`).
 
-**Tests :** `python test_etape7.py http://127.0.0.1:8001` (22 tests, Ollama doit tourner).
-
 ## Étape 8 — Le RAG dans la réponse de l'assistant (F2)
 
 Avant de répondre, le backend cherche dans les **documents agricoles** (RAG de Nour :
@@ -547,8 +527,6 @@ python creer_admin.py
 
 Mettre `HF_HOME=D:\hf_cache` dans `.env` si le disque C: est plein (modèle téléchargé au 1er démarrage).
 
-**Tests :** `python test_etape8.py http://127.0.0.1:8001`
-
 ## Étape 9 — L'agent : historique, météo, maladies, documents (F3)
 
 Avant d'appeler le VLM, un **agent** lance des outils, dans cet ordre :
@@ -566,7 +544,7 @@ Avant d'appeler le VLM, un **agent** lance des outils, dans cet ordre :
 - Un outil en panne (pas d'internet…) n'empêche pas la réponse.
 - `GET /parcelles/{id}/meteo` : météo et risques d'une parcelle, sans poser de question.
 
-**Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape9.py http://127.0.0.1:8001`.
+**Mise à jour de la base :** `python creer_admin.py`, puis redémarrer le serveur.
 
 ## Étape 10 — La voix et le tunisien en lettres latines (F4)
 
@@ -586,9 +564,6 @@ Avant d'appeler le VLM, un **agent** lance des outils, dans cet ordre :
 
 **Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `faster-whisper` et `edge-tts`).
 
-**Tests :** `python test_etape10.py http://127.0.0.1:8001` — le test fabrique une question parlée avec
-edge-tts puis vérifie que Whisper la comprend ; la réponse lue est enregistrée dans `reponse_vocale_test.mp3`.
-
 ## Étape 11 — Tableau de bord admin (F8)
 
 **Documents de la base de connaissances** (rôles admin et expert) :
@@ -606,7 +581,7 @@ réponse**, les **5 maladies les plus fréquentes** et les **outils de l'agent**
 
 **Comptes :** `PATCH /admin/users/{id}/desactiver` et `/reactiver` (un administrateur ne peut pas être désactivé).
 
-**Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape11.py http://127.0.0.1:8001`.
+**Mise à jour de la base :** `python creer_admin.py`, puis redémarrer le serveur.
 
 ## Étape 12 — Journal des traitements (F5) et comptes créés par l'admin (F6)
 
@@ -621,7 +596,7 @@ Types : `engrais`, `fongicide`, `insecticide`, `herbicide`, `irrigation`, `taill
 L'outil `historique` de l'agent donne au modèle les 5 derniers traitements et les derniers diagnostics,
 avec « il y a N jours » (ex. « fongicide il y a 14 jours » → l'assistant en tient compte).
 
-**Tests :** `python creer_admin.py`, redémarrer le serveur, puis `python test_etape12.py http://127.0.0.1:8001` (15 tests).
+**Mise à jour de la base :** `python creer_admin.py`, puis redémarrer le serveur.
 
 ## Étape 13 — RAG complet (F2) : Word, pages web, recherche hybride, filtres
 
@@ -639,8 +614,6 @@ avec « il y a N jours » (ex. « fongicide il y a 14 jours » → l'assistant e
 | `POST /documents/recherche` | connecté | `{"question": "...", "culture": "tomate", "saison": "printemps", "mode": "hybride"}` |
 
 **Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `python-docx` et `rank-bm25`), puis `python creer_admin.py`.
-
-**Tests :** `python test_etape13.py http://127.0.0.1:8001` (rapide, sans Ollama ; internet pour la page web).
 
 ## Étape 14 — Agent LangGraph et reconnaissance de maladies sur photo (F3)
 
@@ -668,8 +641,6 @@ START ─► historique ─┬─► meteo ─┬─► maladie ─► rag ─�
 
 **Installation :** `pip install --no-cache-dir -r requirements.txt` (ajout de `langgraph` et `transformers`).
 
-**Tests :** `python test_etape14.py http://127.0.0.1:8001`.
-
 ## Étape 15 — Performance et sécurité
 
 **Performance**
@@ -687,8 +658,6 @@ START ─► historique ─┬─► meteo ─┬─► maladie ─► rag ─�
 - En-têtes `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` ; `HTTPS=true` ajoute HSTS.
 - `CORS_ORIGINES` : adresses autorisées (ex. celle du dashboard) au lieu de `*`.
 - HTTPS : à mettre au déploiement derrière un proxy (voir l'étape 16, Docker).
-
-**Tests :** `python test_etape15.py http://127.0.0.1:8001`.
 
 ## Étape 16 — Tests automatiques (pytest), Docker et PostgreSQL
 

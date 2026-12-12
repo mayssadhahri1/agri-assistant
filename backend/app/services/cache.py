@@ -28,7 +28,3 @@ class CacheTTL:
             self._donnees.move_to_end(cle)
             while len(self._donnees) > self.taille_max:
                 self._donnees.popitem(last=False)
-
-    def vider(self) -> None:
-        with self._verrou:
-            self._donnees.clear()

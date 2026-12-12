@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Conversation, ExpertValidation, Message, Parcelle, User
+from ..models import ExpertValidation, Message, Parcelle, User
 from ..schemas import AvisDetail, DecisionExpert, DossierExpert
 from ..security import require_roles
 from .conversations import message_out

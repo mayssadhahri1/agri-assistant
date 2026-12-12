@@ -7,17 +7,6 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440
 
-    # --- Emails (validation des comptes) ---
-    # Si smtp_host est vide, les emails ne partent pas : ils sont enregistrés
-    # dans backend/emails_dev/ et visibles sur /dev/emails (pratique pour tester).
-    smtp_host: str = ""
-    smtp_port: int = 587
-    smtp_user: str = ""
-    smtp_password: str = ""
-    smtp_from: str = "Assistant agricole <no-reply@agri.tn>"
-    # Durée de validité des boutons Accepter / Refuser reçus par l'admin
-    decision_lien_heures: int = 72
-
     # --- Assistant IA (VLM servi par Ollama, cahier des charges F1) ---
     ollama_url: str = "http://localhost:11434"
     vlm_modele: str = "qwen3-vl:2b-instruct"   # petit modèle (≈ 2 Go), sans mode « thinking »
@@ -48,6 +37,7 @@ class Settings(BaseSettings):
     # --- Performance (étape 15) ---
     vlm_keep_alive: str = "30m"       # Ollama garde le modèle en mémoire (pas de rechargement à chaque question)
     vlm_prechauffage: bool = True     # charge le modèle au démarrage du serveur
+    rag_indexation_auto: bool = True   # base ChromaDB vide au démarrage -> indexe les PDF de documents/agriculture
     cache_actif: bool = True          # même question + mêmes photos + même contexte -> réponse immédiate
     cache_ttl_s: int = 3600
     cache_max: int = 200

@@ -18,7 +18,7 @@ COPY . .
 
 # Utilisateur sans droits d'administration + dossiers de données (montés en volumes par docker-compose)
 RUN useradd --create-home agri \
- && mkdir -p /data/hf_cache uploads documents/agriculture vector_db emails_dev \
+ && mkdir -p /data/hf_cache uploads documents/agriculture vector_db \
  && chown -R agri:agri /app /data
 USER agri
 

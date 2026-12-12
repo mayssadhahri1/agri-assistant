@@ -382,7 +382,7 @@ const ar: Record<Cle, string> = {
   fermer: "إغلاق",
 };
 
-export const TRADUCTIONS = { fr, ar };
+const TRADUCTIONS = { fr, ar };
 
 interface ContexteLangue {
   langue: "fr" | "ar";

@@ -1,6 +1,6 @@
 """Configuration commune des tests pytest.
 
-Tout est isolé : base SQLite temporaire, dossiers temporaires (photos, documents, audio, emails),
+Tout est isolé : base SQLite temporaire, dossiers temporaires (photos, documents, audio),
 faux services (Ollama, Open-Meteo, ChromaDB, Whisper, voix...). Aucun serveur à lancer.
 
     cd backend
@@ -29,9 +29,9 @@ TMP = Path(tempfile.mkdtemp(prefix="agri_tests_"))
 os.environ.update({
     "DATABASE_URL": os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{TMP / 'test.db'}",
     "JWT_SECRET": "cle-de-test-suffisamment-longue-pour-pytest-1234567890",
-    "SMTP_HOST": "",
     "HF_HOME": "",
     "VLM_PRECHAUFFAGE": "false",
+    "RAG_INDEXATION_AUTO": "false",
     "ENVIRONNEMENT": "dev",
     "OLLAMA_URL": "http://ollama-test:11434",
 })
@@ -53,9 +53,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import models  # noqa: E402
 from app.database import Base, SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
-from app.routers import comptes as r_comptes, conversations as r_conversations, documents as r_documents  # noqa: E402
+from app.routers import conversations as r_conversations, documents as r_documents  # noqa: E402
 from app.security import hash_password  # noqa: E402
-from app.services import base_documents, emails, photos, voix  # noqa: E402
+from app.services import base_documents, photos, voix  # noqa: E402
 
 # ---------------------------------------------------------------- dossiers temporaires
 DOCS = TMP / "documents" / "agriculture"
@@ -64,7 +64,6 @@ photos.UPLOAD_DIR = r_conversations.UPLOAD_DIR = TMP / "uploads"
 photos.PHOTOS_DIR = TMP / "uploads" / "photos"
 base_documents.DOSSIER_DOCUMENTS = r_documents.DOSSIER_DOCUMENTS = DOCS
 voix.DOSSIER_TMP = TMP / "uploads" / "tmp"
-emails.EMAILS_DEV_DIR = r_comptes.EMAILS_DEV_DIR = TMP / "emails_dev"
 GUIDE = BACKEND / "documents" / "agriculture" / "guide_pratique_olivier.pdf"
 
 

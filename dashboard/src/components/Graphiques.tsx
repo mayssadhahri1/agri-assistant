@@ -3,7 +3,7 @@
 // et pour chaque graphique une vue « tableau des chiffres » (accessibilité), choisie par PanneauGraphique.
 import { useLangue } from "../lib/i18n";
 
-export interface Ligne {
+interface Ligne {
   label: string;
   valeur: number;
   detail?: string;

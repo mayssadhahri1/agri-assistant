@@ -187,13 +187,13 @@ def noeud_vlm(etat: dict) -> dict:
     prep = etat["prep"]
     debut = time.perf_counter()
     _signaler(etat, {"type": "outil_debut", "outil": "vlm"})
-    progression = None
-    if etat.get("rappel") is not None:
-        def progression(jetons: int):
-            _signaler(etat, {"type": "generation", "jetons": jetons})
+    def progression(jetons: int):
+        # réponse en direct : nombre de mots déjà écrits par le modèle
+        _signaler(etat, {"type": "generation", "jetons": jetons})
     try:
         resultat = repondre(etat["question_vlm"], etat["langue"], etat["images"], etat["parcelle"],
-                            etat["photos_floues"], prep.passages, prep.infos_pour_modele(), progression)
+                            etat["photos_floues"], prep.passages, prep.infos_pour_modele(),
+                            progression if etat.get("rappel") is not None else None)
     except VLMIndisponible as e:
         return {"erreur": str(e)}
     sortie = (resultat.diagnostic or "réponse sans diagnostic") + (" (cache)" if resultat.depuis_cache else "")
@@ -295,17 +295,6 @@ def executer_agent(db: Session, question: str, question_vlm: str, langue: str, p
             final.update(NOEUDS[nom](final))
             nom = CHOIX[nom](final) if nom in CHOIX else SUIVANT[nom]
     return final["prep"], final.get("resultat"), final.get("erreur")
-
-
-def preparer(db: Session, question: str, parcelle, message_id: int) -> Preparation:
-    """Outils seuls, sans le VLM (gardé pour la compatibilité)."""
-    etat = {"db": db, "question": question, "parcelle": parcelle, "message_id": message_id,
-            "images": [], "photos_floues": [], "prep": Preparation()}
-    nom = choix_depart(etat)
-    while nom and nom != "vlm":
-        etat.update(NOEUDS[nom](etat))
-        nom = CHOIX[nom](etat) if nom in CHOIX else SUIVANT[nom]
-    return etat["prep"]
 
 
 def lignes_agent(prep: Preparation, langue: str) -> str:

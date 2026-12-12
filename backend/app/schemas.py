@@ -128,20 +128,6 @@ class ChangementMotDePasse(BaseModel):
         return verifier_mot_de_passe(v)
 
 
-class MotDePasseOublie(BaseModel):
-    email: EmailStr
-
-
-class ReinitialisationMotDePasse(BaseModel):
-    token: str
-    nouveau_mot_de_passe: str
-
-    @field_validator("nouveau_mot_de_passe")
-    @classmethod
-    def regles(cls, v: str):
-        return verifier_mot_de_passe(v)
-
-
 class MessageInfo(BaseModel):
     message: str
 

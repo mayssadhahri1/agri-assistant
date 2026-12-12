@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
-from .routers import admin, assistant, auth, comptes, conversations, documents, expert, parcelles
+from .routers import admin, assistant, auth, conversations, documents, expert, parcelles
 from .services.photos import UPLOAD_DIR
 
 # F2 : dossier du modèle d'embeddings du RAG (à mettre sur D: si le disque C: est plein)
@@ -57,9 +57,27 @@ def prechauffer_modele():
         from .services.vlm import prechauffer
         threading.Thread(target=prechauffer, daemon=True).start()
 
+
+def _indexer_si_vide():
+    """Remplit ChromaDB à partir des PDF de documents/agriculture quand la base est vide
+    (premier lancement après un clone : vector_db n'est pas dans le dépôt)."""
+    try:
+        from .services.rag.indexer import index_all_pdfs
+        from .services.rag.vector_store import get_collection_stats
+        if get_collection_stats()["nombre_chunks"] == 0:
+            print(f"[RAG] base vide : indexation des documents ({index_all_pdfs()} extraits)")
+    except Exception as e:   # RAG non installé ou erreur : l'API démarre quand même
+        print(f"[RAG] indexation automatique impossible : {e}")
+
+
+@app.on_event("startup")
+def preparer_rag():
+    if settings.rag_indexation_auto:
+        import threading
+        threading.Thread(target=_indexer_si_vide, daemon=True).start()
+
 app.include_router(auth.router)
 app.include_router(admin.router)      # validation des comptes (rôle admin)
-app.include_router(comptes.router)    # boutons Accepter / Refuser reçus par email
 app.include_router(parcelles.router)
 app.include_router(conversations.router)
 app.include_router(assistant.router)     # état de l'assistant IA (Ollama)

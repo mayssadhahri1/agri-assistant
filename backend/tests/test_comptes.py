@@ -1,7 +1,4 @@
 """Comptes (F6) : inscription validée par l'admin, connexion, profil, mot de passe."""
-from app import models
-from app.database import SessionLocal
-from app.security import create_reset_token
 
 from .conftest import nouveau_compte
 
@@ -57,21 +54,6 @@ def test_changer_mot_de_passe(client, admin):
     assert r.status_code == 200
     assert connecter(client, u["email"], "nouveau2024").status_code == 200
     assert connecter(client, u["email"]).status_code == 401
-
-
-def test_mot_de_passe_oublie(client, admin):
-    _, u = nouveau_compte(client, admin)
-    # Toujours 202, même pour un email inconnu (on ne révèle pas qui a un compte)
-    assert client.post("/auth/mot-de-passe-oublie", json={"email": "inconnu@test.tn"}).status_code == 202
-    assert client.post("/auth/mot-de-passe-oublie", json={"email": u["email"]}).status_code == 202
-    with SessionLocal() as db:
-        token = create_reset_token(db.get(models.User, u["id"]))
-    r = client.post("/auth/reinitialiser-mot-de-passe", json={"token": token, "nouveau_mot_de_passe": "oublie2024"})
-    assert r.status_code == 200
-    assert connecter(client, u["email"], "oublie2024").status_code == 200
-    # Le lien ne sert qu'une fois
-    r = client.post("/auth/reinitialiser-mot-de-passe", json={"token": token, "nouveau_mot_de_passe": "encore2024"})
-    assert r.status_code == 400
 
 
 def test_admin_cree_un_expert(client, admin):

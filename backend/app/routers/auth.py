@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -9,11 +9,9 @@ from ..database import get_db
 from ..services.limites import limiteur
 from ..models import User
 from ..schemas import (
-    ChangementMotDePasse, InscriptionOut, LoginJSON, MessageInfo, MotDePasseOublie, ProfilUpdate,
-    ReinitialisationMotDePasse, Token, UserCreate, UserOut, normaliser_telephone,
+    ChangementMotDePasse, InscriptionOut, LoginJSON, MessageInfo, ProfilUpdate, Token, UserCreate, UserOut, normaliser_telephone,
 )
-from ..security import create_access_token, get_current_user, hash_password, lire_reset_token, verify_password
-from ..services.emails import envoyer_reinitialisation, notifier_admins_inscription
+from ..security import create_access_token, get_current_user, hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentification"])
 
@@ -63,9 +61,8 @@ def _token_response(user: User) -> Token:
 
 
 @router.post("/register", response_model=InscriptionOut, status_code=201)
-def register(data: UserCreate, request: Request, taches: BackgroundTasks, db: Session = Depends(get_db)):
-    """Crée un compte **en attente** : les administrateurs reçoivent un email avec
-    les boutons Accepter / Refuser."""
+def register(data: UserCreate, db: Session = Depends(get_db)):
+    """Crée un compte **en attente** : un administrateur le valide depuis le dashboard."""
     conditions = []
     if data.email:
         conditions.append(User.email == data.email)
@@ -94,8 +91,6 @@ def register(data: UserCreate, request: Request, taches: BackgroundTasks, db: Se
         db.rollback()
         raise HTTPException(status_code=409, detail="Email ou téléphone déjà utilisé")
     db.refresh(user)
-    # Email aux admins en arrière-plan (la réponse n'attend pas l'envoi)
-    taches.add_task(notifier_admins_inscription, user.id, str(request.base_url))
     return user
 
 
@@ -152,25 +147,3 @@ def changer_mot_de_passe(data: ChangementMotDePasse, db: Session = Depends(get_d
     db.commit()
     return MessageInfo(message="Mot de passe modifié")
 
-
-MESSAGE_OUBLI = "Si un compte validé existe avec cet email, un lien de réinitialisation vient d'être envoyé."
-
-
-@router.post("/mot-de-passe-oublie", response_model=MessageInfo, status_code=202)
-def mot_de_passe_oublie(data: MotDePasseOublie, request: Request, taches: BackgroundTasks,
-                        db: Session = Depends(get_db)):
-    """Envoie un email avec un lien valable 1 h. La réponse est toujours la même,
-    pour ne pas révéler si un email est inscrit ou non."""
-    user = db.scalar(select(User).where(User.email == data.email.lower()))
-    if user and user.statut == "valide" and user.actif:
-        taches.add_task(envoyer_reinitialisation, user.id, str(request.base_url))
-    return MessageInfo(message=MESSAGE_OUBLI)
-
-
-@router.post("/reinitialiser-mot-de-passe", response_model=MessageInfo)
-def reinitialiser_mot_de_passe(data: ReinitialisationMotDePasse, db: Session = Depends(get_db)):
-    """Version API (application mobile) : le token vient du lien reçu par email."""
-    user = lire_reset_token(data.token, db)
-    user.password_hash = hash_password(data.nouveau_mot_de_passe)
-    db.commit()
-    return MessageInfo(message="Mot de passe modifié, vous pouvez vous connecter")

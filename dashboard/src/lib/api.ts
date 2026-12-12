@@ -1,5 +1,5 @@
 // Petit client HTTP pour le backend : ajoute le jeton, transforme les erreurs en messages clairs.
-export const BASE_API: string = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "/api";
+const BASE_API: string = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "/api";
 
 const CLE_JETON = "agri.jeton";
 
@@ -33,7 +33,7 @@ export function quandDeconnecte(fn: () => void) {
 }
 
 /** Texte lisible à partir d'une erreur FastAPI (detail texte ou liste de validation). */
-export function messageErreur(corps: unknown, statut: number): string {
+function messageErreur(corps: unknown, statut: number): string {
   const detail = (corps as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && detail.length) {

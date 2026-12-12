@@ -34,7 +34,7 @@ export function Bouton({ variante = "secondaire", petit, chargement, children, c
   );
 }
 
-export type Ton = "bon" | "attention" | "critique" | "neutre" | "info";
+type Ton = "bon" | "attention" | "critique" | "neutre" | "info";
 
 /** Badge d'état : couleur + icône + texte (jamais la couleur seule). */
 export function Badge({ ton, children, icone = true }: { ton: Ton; children: ReactNode; icone?: boolean }) {

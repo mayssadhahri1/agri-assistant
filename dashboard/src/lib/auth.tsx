@@ -13,7 +13,7 @@ interface ContexteAuth {
 
 const Ctx = createContext<ContexteAuth | null>(null);
 
-export const ROLES_AUTORISES = ["admin", "expert"] as const;
+const ROLES_AUTORISES = ["admin", "expert"] as const;
 
 export function FournisseurAuth({ children }: { children: ReactNode }) {
   const [utilisateur, setUtilisateur] = useState<Utilisateur | null>(null);
