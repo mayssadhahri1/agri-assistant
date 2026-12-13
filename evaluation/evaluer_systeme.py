@@ -1,4 +1,4 @@
-"""Évaluation du système complet à travers l'API (cahier des charges § 8).
+r"""Évaluation du système complet à travers l'API (cahier des charges § 8).
 
 Pose chaque question du jeu de test à l'assistant, comme le ferait l'application mobile, puis mesure :
   - Agent    : taux de bon choix d'outils (objectif ≥ 90 %), nombre d'étapes, taux d'erreur ;
@@ -8,7 +8,9 @@ Pose chaque question du jeu de test à l'assistant, comme le ferait l'applicatio
                pertinence, prudence, note sur 5 ;
   - Système  : temps de réponse (objectif < 10 s pour une question texte, < 20 s avec photo).
 
-Utilisation (backend lancé, Ollama lancé) :
+Utilisation (backend lancé, Ollama lancé), depuis le dossier agri-assistant :
+    backend\.venv\Scripts\python evaluation\evaluer_systeme.py
+    (sans identifiant : un compte « évaluation » est créé automatiquement dans la base)
     python evaluation/evaluer_systeme.py --identifiant agri@test.tn --mot-de-passe Agri1234
     python evaluation/evaluer_systeme.py ... --juge qwen3-vl:2b-instruct --limite 10
 
@@ -67,6 +69,32 @@ class Api:
             raise SystemExit(f"Erreur {e.code} sur {methode} {chemin} : {e.read().decode(errors='replace')[:300]}")
         except urllib.error.URLError as e:
             raise SystemExit(f"Le backend ne répond pas ({self.base}) : {e.reason}. Lancez uvicorn d'abord.")
+
+
+# ------------------------------------------------------------------ compte de test automatique
+COMPTE = "evaluation@agri.tn"
+
+
+def compte_evaluation() -> tuple[str, str]:
+    """Crée (ou réactive) un compte agriculteur réservé à l'évaluation, directement dans la base du backend
+    (mêmes réglages que le backend : backend/.env). Renvoie (identifiant, mot de passe)."""
+    import os
+    import secrets
+    backend = DOSSIER.parent / "backend"
+    os.chdir(backend)                      # pour lire backend/.env
+    sys.path.insert(0, str(backend))
+    from app.database import SessionLocal
+    from app.models import User
+    from app.security import hash_password
+    mot_de_passe = "Eval" + secrets.token_hex(6) + "9"
+    with SessionLocal() as db:
+        u = db.query(User).filter(User.email == COMPTE).first()
+        if u is None:
+            u = User(nom="Compte d'évaluation", email=COMPTE, role="agriculteur", langue="fr")
+            db.add(u)
+        u.password_hash, u.statut, u.role, u.actif = hash_password(mot_de_passe), "valide", "agriculteur", True
+        db.commit()
+    return COMPTE, mot_de_passe
 
 
 # ------------------------------------------------------------------ juge LLM (Ollama, local)
@@ -227,8 +255,8 @@ def rapport_markdown(r: dict, lignes: list[dict], k: int, infos: dict) -> str:
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--api", default="http://localhost:8000")
-    p.add_argument("--identifiant", required=True, help="email ou téléphone d'un compte agriculteur actif")
-    p.add_argument("--mot-de-passe", required=True)
+    p.add_argument("--identifiant", default="", help="compte agriculteur actif (sinon compte d'évaluation automatique)")
+    p.add_argument("--mot-de-passe", default="")
     p.add_argument("--jeu", default=str(DOSSIER / "jeu_de_test.jsonl"))
     p.add_argument("--limite", type=int, default=0, help="seulement les N premières questions")
     p.add_argument("--k", type=int, default=3, help="k du Recall@k (= RAG_NB_PASSAGES)")
@@ -240,6 +268,9 @@ def main():
     questions = [json.loads(x) for x in Path(a.jeu).read_text(encoding="utf-8").splitlines() if x.strip()]
     if a.limite:
         questions = questions[:a.limite]
+    if not a.identifiant:
+        a.identifiant, a.mot_de_passe = compte_evaluation()
+        print(f"Compte d'évaluation : {a.identifiant}")
     api = Api(a.api)
     api.jeton = api.appel("POST", "/auth/login/json", {"identifiant": a.identifiant, "password": a.mot_de_passe})["access_token"]
     etat = api.appel("GET", "/assistant/etat")
