@@ -32,7 +32,12 @@ ThemeData themeApplication(String langue) {
     scaffoldBackgroundColor: Couleurs.fond,
   );
   return base.copyWith(
-    textTheme: base.textTheme.apply(bodyColor: Couleurs.encre, displayColor: Couleurs.encre, fontSizeFactor: echelle),
+    // Les tailles de texte viennent de Typography (base.textTheme n'en a pas encore) : sans cela,
+    // agrandir le texte en arabe (fontSizeFactor) provoque l'erreur « fontSize != null ».
+    textTheme: Typography.material2021(platform: TargetPlatform.android)
+        .englishLike
+        .merge(base.textTheme)
+        .apply(bodyColor: Couleurs.encre, displayColor: Couleurs.encre, fontSizeFactor: echelle),
     appBarTheme: const AppBarTheme(
       backgroundColor: Couleurs.fond,
       foregroundColor: Couleurs.encre,
