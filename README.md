@@ -778,3 +778,10 @@ Les tests tournent aussi dans GitHub Actions (job « dashboard »).
 
 `docker compose up -d` lance aussi le service `dashboard` (nginx) : **http://localhost:8080**.
 nginx sert l'application et envoie `/api` vers le service `api`.
+
+
+## Application mobile Flutter (agriculteur)
+
+Dossier `mobile/` : voir [mobile/README.md](mobile/README.md). Ouverte dans Android Studio, lancée sur un téléphone
+Android branché en USB. Le backend doit écouter sur le réseau (`--host 0.0.0.0`) et le téléphone doit être sur le
+même Wi-Fi que le PC.
