@@ -3,6 +3,7 @@
 Les PDF sont rangés dans backend/documents/agriculture et leurs extraits dans ChromaDB.
 La table `documents` garde la liste (titre, culture, statut, nombre d'extraits).
 """
+import json
 import re
 from pathlib import Path
 
@@ -42,12 +43,29 @@ def compter_extraits(fichier: str) -> int:
     return len(collection.get(where={"source": fichier}, include=[]).get("ids", []))
 
 
+def catalogue() -> dict:
+    """documents/agriculture/catalogue.json : titre, culture, thème et langue des documents fournis avec le projet
+    (servent aux filtres du RAG : culture, langue)."""
+    try:
+        return json.loads((DOSSIER_DOCUMENTS / "catalogue.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def synchroniser(db: Session) -> None:
-    """Ajoute dans la table les PDF déjà présents sur le disque (ex. ceux de Nour)."""
+    """Ajoute dans la table les PDF et Word déjà présents sur le disque (ex. ceux de Nour),
+    avec les informations du catalogue."""
     if not DOSSIER_DOCUMENTS.exists():
         return
-    connus = set(db.scalars(select(Document.fichier)).all())
+    infos = catalogue()
     ajout = False
+    # Documents déjà connus mais sans culture ni langue : complétés depuis le catalogue
+    for doc in db.scalars(select(Document).where(Document.fichier.in_(list(infos)))).all():
+        i = infos[doc.fichier]
+        if doc.culture is None and doc.langue is None:
+            doc.titre, doc.culture, doc.theme, doc.langue = i["titre"], i.get("culture"), i.get("theme"), i.get("langue")
+            ajout = True
+    connus = set(db.scalars(select(Document.fichier)).all())
     fichiers = sorted(list(DOSSIER_DOCUMENTS.glob("*.pdf")) + list(DOSSIER_DOCUMENTS.glob("*.docx")))
     for pdf in fichiers:
         if pdf.name in connus:
@@ -56,8 +74,10 @@ def synchroniser(db: Session) -> None:
             n = compter_extraits(pdf.name)
         except RAGIndisponible:
             n = 0
-        db.add(Document(titre=pdf.stem.replace("_", " "), fichier=pdf.name, type=pdf.suffix.lstrip(".").lower(),
-                        statut="indexe" if n else "en_attente", nb_chunks=n))
+        i = infos.get(pdf.name, {})
+        db.add(Document(titre=i.get("titre") or pdf.stem.replace("_", " "), fichier=pdf.name,
+                        type=pdf.suffix.lstrip(".").lower(), culture=i.get("culture"), theme=i.get("theme"),
+                        langue=i.get("langue"), statut="indexe" if n else "en_attente", nb_chunks=n))
         ajout = True
     if ajout:
         db.commit()

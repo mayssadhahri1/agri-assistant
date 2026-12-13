@@ -1,0 +1,44 @@
+{
+  "guide_tomate.docx": {
+    "titre": "Fiche pratique : la tomate",
+    "culture": "tomate",
+    "theme": "maladies et conduite",
+    "langue": "fr"
+  },
+  "guide_ble.docx": {
+    "titre": "Fiche pratique : le blé",
+    "culture": "ble",
+    "theme": "maladies et conduite",
+    "langue": "fr"
+  },
+  "guide_agrumes.docx": {
+    "titre": "Fiche pratique : les agrumes",
+    "culture": "agrumes",
+    "theme": "maladies et conduite",
+    "langue": "fr"
+  },
+  "guide_palmier_dattier.docx": {
+    "titre": "Fiche pratique : le palmier dattier",
+    "culture": "palmier_dattier",
+    "theme": "maladies et conduite",
+    "langue": "fr"
+  },
+  "guide_maladies_olivier.docx": {
+    "titre": "Fiche pratique : maladies et ravageurs de l'olivier",
+    "culture": "olivier",
+    "theme": "maladies et ravageurs",
+    "langue": "fr"
+  },
+  "guide_olivier_ar.docx": {
+    "titre": "دليل عملي: زراعة الزيتون وأمراضه",
+    "culture": "olivier",
+    "theme": "maladies et conduite",
+    "langue": "ar"
+  },
+  "guide_pratique_olivier.pdf": {
+    "titre": "Guide pratique de l'olivier",
+    "culture": "olivier",
+    "theme": "conduite de la culture",
+    "langue": "fr"
+  }
+}

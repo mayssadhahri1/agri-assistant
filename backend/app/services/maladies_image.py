@@ -14,7 +14,8 @@ from ..config import settings
 log = logging.getLogger("uvicorn.error")
 
 # culture de la parcelle -> nom de la plante dans les étiquettes PlantVillage
-PLANTES = {"tomate": "tomato", "agrumes": "orange"}
+# (l'olivier sert au modèle affiné par evaluation/notebooks/entrainement_modele_maladies.ipynb)
+PLANTES = {"tomate": "tomato", "agrumes": "orange", "olivier": "olive"}
 
 # mots-clés de l'étiquette -> nom français
 TRADUCTIONS = [
@@ -29,6 +30,7 @@ TRADUCTIONS = [
     ("yellow_leaf_curl", "Virus des feuilles jaunes en cuillère (TYLCV)"),
     ("yellow leaf curl", "Virus des feuilles jaunes en cuillère (TYLCV)"),
     ("mosaic", "Virus de la mosaïque"),
+    ("peacock", "Œil de paon"), ("aculus", "Acariose (Aculus olearius)"),
     ("haunglongbing", "Huanglongbing (verdissement des agrumes)"),
     ("greening", "Huanglongbing (verdissement des agrumes)"),
 ]
@@ -50,7 +52,9 @@ _verrou = threading.Lock()
 
 
 def culture_connue(culture: str | None) -> bool:
-    return bool(culture) and culture in PLANTES
+    """Culture que le modèle d'images sait reconnaître (MALADIE_CULTURES dans le .env)."""
+    cultures = {c.strip() for c in settings.maladie_cultures.split(",")}
+    return bool(culture) and culture in PLANTES and culture in cultures
 
 
 def traduire(etiquette: str) -> str:

@@ -1,10 +1,10 @@
 // F7 : file de l'expert — dossiers à vérifier (liste à gauche, détail à droite) et décision.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BookCheck, BookPlus, Bot, Check, CircleSlash, Pencil, ThumbsDown, ThumbsUp, User as IconeUser } from "lucide-react";
+import { ArrowLeft, BookCheck, BookPlus, Bot, Check, CircleSlash, Download, Pencil, ThumbsDown, ThumbsUp, User as IconeUser } from "lucide-react";
 import { useEffect, useState } from "react";
 import { OutilsAgent, Photos, Sources } from "../components/Echange";
 import { Badge, Bouton, Chargement, classeSaisie, cx, EnTete, Erreur, Notification, Onglets, Panneau, tonStatut, Vide } from "../components/ui";
-import { api, texteErreur } from "../lib/api";
+import { api, telecharger, texteErreur } from "../lib/api";
 import { date, ilYA } from "../lib/format";
 import { useLangue, type Cle } from "../lib/i18n";
 import type { Dossier, Message, StatutExpert } from "../lib/types";
@@ -30,10 +30,20 @@ export default function Expert() {
     }
   }, [dossiers.data, choisi]);
   const dossier = dossiers.data?.find((d) => d.id === choisi) ?? null;
+  const exporter = useMutation({
+    mutationFn: () => telecharger("/expert/export-finetuning", "corrections_experts.jsonl"),
+    onSuccess: () => notifier(t("ex_export_ok")),
+    onError: (e) => notifier(texteErreur(e)),
+  });
 
   return (
     <>
-      <EnTete titre={t("ex_titre")} sousTitre={t("ex_sous_titre")} />
+      <EnTete titre={t("ex_titre")} sousTitre={t("ex_sous_titre")} actions={
+        // F7 : les réponses vérifiées servent de données pour le fine-tuning (LoRA) du modèle
+        <Bouton title={t("ex_export_aide")} chargement={exporter.isPending} onClick={() => exporter.mutate()}>
+          <Download size={16} aria-hidden /> {t("ex_export")}
+        </Bouton>
+      } />
       <div className="mb-5">
         <Onglets<Filtre> valeur={filtre} changer={(f) => { setFiltre(f); setChoisi(null); }} choix={[
           { valeur: "en_attente", label: tv("s", "en_attente") },

@@ -17,6 +17,7 @@ class SentenceTransformer:
         sortie = _Vecteurs()
         for t in textes:
             v = [0.0] * 256
+            t = re.sub(r"^(query|passage): ", "", t)   # préfixes des modèles e5
             t = "".join(c for c in unicodedata.normalize("NFKD", t.lower()) if not unicodedata.combining(c))
             for mot in re.findall(r"\w{4,}", t):
                 v[int(hashlib.md5(mot[:6].encode()).hexdigest(), 16) % 256] += 1

@@ -129,3 +129,28 @@ def test_etat_de_l_assistant(client, agriculteur):
     e = client.get("/assistant/etat", headers=agriculteur).json()
     assert e["ollama"] and e["modele_installe"] and e["agent"] == "langgraph"
     assert e["voix_entree"] and e["voix_lecture"] and e["modele_maladies"]
+
+
+def test_agent_sans_meteo_pour_une_question_de_connaissance(client, agriculteur):
+    """F3 : l'agent lit la question et n'appelle que les outils utiles."""
+    cid = conversation(client, agriculteur, culture="olivier", latitude=35.8, longitude=10.6)
+    avant = RESEAU.appels_meteo
+    rep = poser(client, agriculteur, cid, "Quelle distance entre les oliviers à la plantation ?").json()["reponse"]
+    assert outils(rep) == ["historique", "rag", "vlm"] and RESEAU.appels_meteo == avant
+
+
+def test_choix_de_la_meteo_selon_la_question():
+    from app.services.intentions import besoin_meteo
+    oui = ["Est-ce que je peux traiter demain ?", "Arroser ?", "Taches noires sur les feuilles", "هل أرش الزيتون اليوم؟",
+           "متى نسقي الطماطم؟", "3lech wra9 zitouna sfaret ? chnowa na3mel ?"]
+    non = ["Quelle variété de tomate choisir ?", "Combien de pieds par hectare ?", "ما هي أفضل أصناف الزيتون في صفاقس؟",
+           "إرشادات الغراسة", "Il y a beaucoup de nouveau rendement"]
+    assert all(besoin_meteo(q) for q in oui) and not any(besoin_meteo(q) for q in non)
+    assert besoin_meteo("Quelle variété ?", avec_photo=True)   # une photo : le risque météo aide au diagnostic
+
+
+def test_choix_de_la_meteo_symptomes_varies():
+    from app.services.intentions import besoin_meteo
+    assert all(besoin_meteo(q) for q in ["Mes olives ont des piqûres", "لماذا تصفر أوراق الزيتون؟",
+                                         "جريدة النخلة تيبس", "Des toiles couvrent mes régimes"])
+    assert not besoin_meteo("Je trouve que la récolte est bonne")

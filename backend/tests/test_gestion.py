@@ -116,3 +116,33 @@ def test_correction_d_expert_ajoutee_a_la_base(client, admin, agriculteur, exper
     trouves = client.post("/documents/recherche", json={"question": "œil de paon cuivre", "culture": "olivier"},
                           headers=agriculteur).json()
     assert any("paon" in t["extrait"] for t in trouves)
+
+
+def test_export_pour_le_finetuning(client, admin, agriculteur, expert):
+    import json
+    cid = conversation(client, agriculteur, culture="tomate")
+    mid = poser(client, agriculteur, cid, "Taches brunes sur les feuilles de tomate", [photo_jpeg()]).json()["reponse"]["id"]
+    client.post(f"/conversations/{cid}/messages/{mid}/avis", json={"utile": False}, headers=agriculteur)
+    d = next(x for x in client.get("/expert/dossiers", headers=expert).json() if x["reponse"]["id"] == mid)
+    client.patch(f"/expert/dossiers/{d['id']}", json={"decision": "corrige", "correction": "Mildiou : traiter au cuivre."},
+                 headers=expert)
+    r = client.get("/expert/export-finetuning", headers=expert)
+    assert r.status_code == 200 and "corrections_experts.jsonl" in r.headers["content-disposition"]
+    lignes = [json.loads(x) for x in r.text.splitlines()]
+    ligne = next(x for x in lignes if x["id"] == d["id"])
+    assert ligne["reponse"] == "Mildiou : traiter au cuivre." and ligne["culture"] == "tomate"
+    assert ligne["question"].startswith("Taches brunes") and ligne["photos"][0].startswith("/uploads/")
+    assert client.get("/expert/export-finetuning", headers=agriculteur).status_code == 403
+
+
+def test_position_arrondie_envoyee_a_open_meteo():
+    """Confidentialité : Open-Meteo reçoit la position à 2 décimales, pas la position exacte."""
+    from app.services import meteo
+    from .conftest import RESEAU
+    meteo._cache_meteo = None
+    try:
+        meteo.lire_meteo(35.825603, 10.636991)
+    except meteo.MeteoIndisponible:
+        pass
+    url = RESEAU.urls_meteo[-1]
+    assert "latitude=35.83" in url and "longitude=10.64" in url and "35.825603" not in url

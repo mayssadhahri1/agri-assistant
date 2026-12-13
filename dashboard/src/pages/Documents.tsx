@@ -77,7 +77,7 @@ export default function Documents() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">{d.titre}</span>
+                        <span className="font-medium" dir="auto">{d.titre}</span>
                         <Badge ton={tonStatut(d.statut)}>{tv("s", d.statut)}</Badge>
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-[12.5px] text-encre-2">

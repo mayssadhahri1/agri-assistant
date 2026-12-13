@@ -27,8 +27,10 @@ agri-assistant/
     │   └── ...
     │
     ├── documents/
-    │   └── agriculture/
-    │       └── guide_pratique_olivier.pdf
+    │   └── agriculture/          base de connaissances fournie avec le projet
+    │       ├── catalogue.json    culture, thème et langue de chaque document (filtres du RAG)
+    │       ├── guide_pratique_olivier.pdf
+    │       └── guide_*.docx      une fiche par culture (tomate, blé, agrumes, palmier, olivier) + une en arabe
     │
     ├── vector_db/          (créé au démarrage, hors dépôt)
     ├── uploads/
@@ -768,7 +770,7 @@ port : `$env:API_CIBLE="http://127.0.0.1:8001"; npm run dev`.
 
 ```powershell
 cd dashboard
-npm test             # 25 tests Vitest (connexion, rôles, tableau de bord, comptes, parcelles, conversations, journal, réglages, expert, documents)
+npm test             # 26 tests Vitest (connexion, rôles, tableau de bord, comptes, parcelles, conversations, journal, réglages, expert, documents)
 npm run build        # vérification TypeScript + fichiers dans dist/
 ```
 
@@ -785,3 +787,19 @@ nginx sert l'application et envoie `/api` vers le service `api`.
 Dossier `mobile/` : voir [mobile/README.md](mobile/README.md). Ouverte dans Android Studio, lancée sur un téléphone
 Android branché en USB. Le backend doit écouter sur le réseau (`--host 0.0.0.0`) et le téléphone doit être sur le
 même Wi-Fi que le PC.
+
+
+## Évaluation et conformité au cahier des charges
+
+- `evaluation/` : jeu de test (40 questions fr / ar / tunisien), scripts de mesure (système complet, RAG, voix,
+  modèle de maladies) et notebooks Colab (entraînement du ViT, fine-tuning LoRA du VLM). Voir
+  [evaluation/README.md](evaluation/README.md).
+- `docs/conformite.md` : chaque exigence du cahier des charges, où elle est réalisée et comment elle est testée.
+
+Nouveaux réglages du `.env` :
+
+| Réglage | Rôle |
+|---|---|
+| `RAG_EMBEDDINGS` | modèle d'embeddings (par défaut MiniLM multilingue ; `intfloat/multilingual-e5-small` comme dans le cahier). Chaque modèle a sa collection, remplie au démarrage |
+| `MALADIE_CULTURES` | cultures reconnues sur photo (`tomate,agrumes`, + `olivier` avec le modèle entraîné par le notebook) |
+| `METEO_DECIMALES` | précision de la position envoyée à Open-Meteo (2 décimales ≈ 1 km : la position exacte ne sort pas du serveur) |

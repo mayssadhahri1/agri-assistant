@@ -104,6 +104,7 @@ class FauxReseau:
         self.meteo_en_panne = False
         self.appels_vlm = 0
         self.appels_meteo = 0
+        self.urls_meteo = []      # adresses demandées à Open-Meteo (contrôle de la confidentialité)
         self.derniere_demande = None
         self.meteo = {
             "current": {"temperature_2m": 18.0, "relative_humidity_2m": 88, "wind_speed_10m": 10.0},
@@ -126,6 +127,7 @@ class FauxReseau:
             if self.meteo_en_panne:
                 raise OSError("pas d'internet")
             self.appels_meteo += 1
+            self.urls_meteo.append(url)
             return _Reponse(json.dumps(self.meteo).encode())
         if "ollama-test" in url:
             if self.ollama_en_panne:

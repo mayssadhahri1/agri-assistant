@@ -62,12 +62,27 @@ def _indexer_si_vide():
     """Remplit ChromaDB à partir des PDF de documents/agriculture quand la base est vide
     (premier lancement après un clone : vector_db n'est pas dans le dépôt)."""
     try:
-        from .services.rag.indexer import index_all_pdfs
         from .services.rag.vector_store import get_collection_stats
         if get_collection_stats()["nombre_chunks"] == 0:
-            print(f"[RAG] base vide : indexation des documents ({index_all_pdfs()} extraits)")
+            print(f"[RAG] base vide : indexation des documents ({_indexer_tous_les_documents()} extraits)")
     except Exception as e:   # RAG non installé ou erreur : l'API démarre quand même
         print(f"[RAG] indexation automatique impossible : {e}")
+
+
+def _indexer_tous_les_documents() -> int:
+    """PDF, Word (fiches par culture, en français et en arabe), pages web et corrections d'experts,
+    avec leurs métadonnées (culture, langue) pour les filtres du RAG."""
+    from .database import SessionLocal
+    from .models import Document
+    from .services import base_documents
+    with SessionLocal() as db:
+        base_documents.synchroniser(db)
+        total = 0
+        for doc in db.query(Document).all():
+            base_documents.indexer(doc)
+            total += doc.nb_chunks
+        db.commit()
+    return total
 
 
 @app.on_event("startup")

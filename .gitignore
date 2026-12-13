@@ -16,3 +16,6 @@ backend/vector_db/
 node_modules/
 dist/
 Claude outputs/
+backend/modeles/
+evaluation/resultats/
+evaluation/voix/*.mp3

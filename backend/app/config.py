@@ -22,12 +22,16 @@ class Settings(BaseSettings):
 
     # --- Agent : outils météo, maladies, historique (cahier des charges F3) ---
     meteo_url: str = "https://api.open-meteo.com/v1/forecast"   # gratuit, sans clé
+    meteo_decimales: int = 2   # confidentialité : position envoyée à ~1 km près (2 décimales)
     meteo_timeout_s: int = 8
     meteo_jours: int = 3              # jours de prévision donnés à l'assistant
 
     # --- Modèle de maladies sur image (F3) : classifieur PlantVillage (Hugging Face) ---
     maladie_actif: bool = True
     maladie_modele: str = "linkanjarad/mobilenet_v2_1.0_224-plant-disease-identification"
+    # Cultures connues du modèle. Après le notebook d'entraînement (ViT avec l'olivier) :
+    # MALADIE_MODELE=chemin/vers/modele_maladies et MALADIE_CULTURES=tomate,agrumes,olivier
+    maladie_cultures: str = "tomate,agrumes"
 
     # --- Voix (cahier des charges F4) ---
     whisper_modele: str = "small"     # tiny / base / small / medium : plus gros = plus juste mais plus lent
@@ -38,6 +42,10 @@ class Settings(BaseSettings):
     vlm_keep_alive: str = "30m"       # Ollama garde le modèle en mémoire (pas de rechargement à chaque question)
     vlm_prechauffage: bool = True     # charge le modèle au démarrage du serveur
     rag_indexation_auto: bool = True   # base ChromaDB vide au démarrage -> indexe les PDF de documents/agriculture
+    # Modèle d'embeddings (textes FR + AR -> vecteurs). Le cahier des charges cite BGE-M3 ou multilingual-e5 :
+    # RAG_EMBEDDINGS=intfloat/multilingual-e5-small (comparer avec evaluation/evaluer_rag.py avant de changer).
+    # Chaque modèle a sa propre collection ChromaDB, remplie automatiquement au démarrage.
+    rag_embeddings: str = "paraphrase-multilingual-MiniLM-L12-v2"
     cache_actif: bool = True          # même question + mêmes photos + même contexte -> réponse immédiate
     cache_ttl_s: int = 3600
     cache_max: int = 200

@@ -74,3 +74,19 @@ export function urlFichier(chemin: string): string {
 export function texteErreur(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
+
+/** Télécharge un fichier protégé par le jeton (ex. export JSONL) et l'enregistre sous `nom`. */
+export async function telecharger(chemin: string, nom: string): Promise<void> {
+  const entetes = new Headers();
+  const jeton = lireJeton();
+  if (jeton) entetes.set("Authorization", `Bearer ${jeton}`);
+  const reponse = await fetch(BASE_API + chemin, { headers: entetes }).catch(() => {
+    throw new ErreurApi(0, "Le serveur ne répond pas. Vérifiez que le backend est lancé.");
+  });
+  if (!reponse.ok) throw new ErreurApi(reponse.status, messageErreur(await reponse.json().catch(() => null), reponse.status));
+  const lien = document.createElement("a");
+  lien.href = URL.createObjectURL(await reponse.blob());
+  lien.download = nom;
+  lien.click();
+  URL.revokeObjectURL(lien.href);
+}

@@ -99,6 +99,19 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// F6 : modifier son nom et son téléphone (PATCH /auth/me).
+  Future<void> modifierProfil({required String nom, String? telephone}) async {
+    final t = telephone?.trim() ?? '';
+    utilisateur = Utilisateur.depuisJson(
+        await api.patch('/auth/me', {'nom': nom.trim(), 'telephone': t.isEmpty ? null : t}));
+    notifyListeners();
+  }
+
+  /// F6 : changer son mot de passe (l'ancien est demandé par le serveur).
+  Future<void> changerMotDePasse(String ancien, String nouveau) async {
+    await api.post('/auth/me/mot-de-passe', {'ancien_mot_de_passe': ancien, 'nouveau_mot_de_passe': nouveau});
+  }
+
   Future<void> changerServeur(String adresse) async {
     api.serveur = adresse.trim();
     await _prefs.setString('serveur', api.serveur);

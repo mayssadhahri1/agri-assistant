@@ -95,9 +95,11 @@ def lire_meteo(latitude: float, longitude: float) -> Meteo:
 
 def _lire_meteo_service(latitude: float, longitude: float) -> Meteo:
     """Météo actuelle + prévision à la position de la parcelle (appel à Open-Meteo)."""
+    # Confidentialité (cahier des charges) : la position exacte de la parcelle ne sort pas du serveur,
+    # Open-Meteo reçoit une position arrondie (2 décimales ≈ 1 km), suffisante pour la météo.
     params = {
-        "latitude": latitude,
-        "longitude": longitude,
+        "latitude": round(latitude, settings.meteo_decimales),
+        "longitude": round(longitude, settings.meteo_decimales),
         "current": "temperature_2m,relative_humidity_2m,wind_speed_10m",
         "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,"
                  "precipitation_probability_max,relative_humidity_2m_mean",

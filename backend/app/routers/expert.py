@@ -6,7 +6,9 @@ L'expert voit les réponses de l'assistant peu sûres (confiance basse) ou jugé
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -151,3 +153,30 @@ async def ajouter_a_la_base(dossier_id: int, db: Session = Depends(get_db), expe
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     db.commit()
     return dossier_out(db, dossier)
+
+
+@router.get("/export-finetuning", summary="Exporter les réponses vérifiées par les experts (JSONL pour le fine-tuning LoRA)")
+def exporter_pour_finetuning(db: Session = Depends(get_db), expert: User = Depends(expert_requis)):
+    """F7 : « les corrections des experts servent au fine-tuning ».
+    Une ligne JSON par réponse validée ou corrigée : question, photos, bonne réponse, culture, langue.
+    Ce fichier est lu par le notebook evaluation/notebooks/finetuning_lora_vlm.ipynb."""
+    dossiers = db.scalars(select(ExpertValidation).where(ExpertValidation.statut.in_(("valide", "corrige")))
+                          .order_by(ExpertValidation.id)).all()
+    lignes = []
+    for d in dossiers:
+        infos = dossier_out(db, d)
+        if not infos.question:
+            continue
+        bonne = d.correction if d.statut == "corrige" else d.message.contenu
+        lignes.append(json.dumps({
+            "id": d.id,
+            "statut": d.statut,
+            "culture": infos.culture,
+            "langue": d.message.langue or "fr",
+            "question": infos.question.contenu,
+            "photos": [p.url for p in infos.question.photos],     # /uploads/photos/...
+            "diagnostic": d.message.diagnostic,
+            "reponse": bonne,
+        }, ensure_ascii=False))
+    return Response("\n".join(lignes) + ("\n" if lignes else ""), media_type="application/x-ndjson",
+                    headers={"Content-Disposition": 'attachment; filename="corrections_experts.jsonl"'})

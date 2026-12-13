@@ -215,8 +215,10 @@ def choix_depart(etat: dict) -> str:
 
 
 def choix_apres_historique(etat: dict) -> str:
+    from .intentions import besoin_meteo
     p = etat["parcelle"]
-    if p.latitude is not None and p.longitude is not None:
+    question = f"{etat['question']} {etat.get('question_vlm') or ''}"
+    if p.latitude is not None and p.longitude is not None and besoin_meteo(question, bool(etat["images"])):
         return "meteo"
     return "maladie" if etat["images"] and _photo_utile(etat) else "rag"
 

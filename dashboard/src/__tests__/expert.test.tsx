@@ -77,4 +77,16 @@ describe("Correction vers la base de connaissances", () => {
     await screen.findByText("Enregistré");
     expect(appels.some((a) => a.methode === "POST" && a.chemin === "/expert/dossiers/3/base")).toBe(true);
   });
+
+  it("exporte les réponses vérifiées pour le fine-tuning (fichier JSONL)", async () => {
+    // jsdom ne sait pas créer d'URL de fichier : on la simule
+    URL.createObjectURL = vi.fn(() => "blob:export");
+    URL.revokeObjectURL = vi.fn();
+    const appels = fauxBackend({ ...connecte(EXPERT as never), "GET /expert/dossiers": [DOSSIER],
+      "GET /expert/export-finetuning": { id: 3 } });
+    rendre(<App />, { url: "/expert" });
+    await userEvent.click(await screen.findByRole("button", { name: /Exporter pour le fine-tuning/ }));
+    await screen.findByText("Fichier corrections_experts.jsonl téléchargé");
+    expect(appels.some((a) => a.chemin === "/expert/export-finetuning")).toBe(true);
+  });
 });
