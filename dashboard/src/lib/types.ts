@@ -132,7 +132,7 @@ export interface Resultat {
   score: number;
 }
 
-export interface Proprietaire {
+interface Proprietaire {
   id: number;
   nom: string;
 }

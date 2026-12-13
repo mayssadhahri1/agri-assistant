@@ -1,10 +1,11 @@
 // F7 : file de l'expert — dossiers à vérifier (liste à gauche, détail à droite) et décision.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, BookCheck, BookPlus, Bot, Check, CircleSlash, Pencil, ThumbsDown, ThumbsUp, User as IconeUser } from "lucide-react";
+import { ArrowLeft, BookCheck, BookPlus, Bot, Check, CircleSlash, Pencil, ThumbsDown, ThumbsUp, User as IconeUser } from "lucide-react";
 import { useEffect, useState } from "react";
+import { OutilsAgent, Photos, Sources } from "../components/Echange";
 import { Badge, Bouton, Chargement, classeSaisie, cx, EnTete, Erreur, Notification, Onglets, Panneau, tonStatut, Vide } from "../components/ui";
-import { api, texteErreur, urlFichier } from "../lib/api";
-import { date, duree, ilYA } from "../lib/format";
+import { api, texteErreur } from "../lib/api";
+import { date, ilYA } from "../lib/format";
 import { useLangue, type Cle } from "../lib/i18n";
 import type { Dossier, Message, StatutExpert } from "../lib/types";
 import { useNotification } from "../lib/useNotification";
@@ -144,35 +145,8 @@ function DetailDossier({ dossier, retour, fin }: { dossier: Dossier; retour: () 
         </div>}>
         <BlocMessage m={r} />
 
-        {!!r.outils.length && (
-          <div className="mt-5 border-t border-trait pt-4">
-            <h3 className="mb-2 text-sm font-semibold">{t("ce_que_fait_agent")}</h3>
-            <ol className="space-y-1.5 text-sm">
-              {r.outils.map((o, i) => (
-                <li key={i} className="flex gap-2">
-                  {o.succes ? <Check className="mt-0.5 size-4 shrink-0 text-bon" aria-label="OK" />
-                    : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-critique" aria-label="échec" />}
-                  <span className="font-medium">{t(`outil_${o.outil}` as Cle)}</span>
-                  <span className="min-w-0 flex-1 truncate text-encre-2" title={o.resultat ?? ""}>{o.resultat}</span>
-                  <span className="chiffres shrink-0 text-xs text-encre-2">{duree(o.duree_ms)}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-        {!!r.sources.length && (
-          <div className="mt-4 border-t border-trait pt-4">
-            <h3 className="mb-2 text-sm font-semibold">{t("documents_consultes")}</h3>
-            <ul className="space-y-2 text-sm">
-              {r.sources.map((s, i) => (
-                <li key={i} className="rounded-md bg-surface-2 p-2.5">
-                  <div className="text-xs font-medium">{s.source}{s.page ? ` · ${t("page")} ${s.page}` : ""}</div>
-                  {s.extrait && <p className="mt-1 line-clamp-3 text-encre-2">{s.extrait}</p>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <OutilsAgent m={r} />
+        <Sources m={r} />
       </Panneau>
 
       {!!dossier.avis.length && (
@@ -255,16 +229,7 @@ function BlocMessage({ m }: { m: Message | null }) {
   return (
     <div>
       <p className="whitespace-pre-line text-[14px] leading-[1.65]" dir="auto">{m.contenu}</p>
-      {!!m.photos.length && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {m.photos.map((p) => (
-            <a key={p.id} href={urlFichier(p.url)} target="_blank" rel="noreferrer" className="block">
-              <img src={urlFichier(p.url)} alt="Photo envoyée par l'agriculteur"
-                className="size-28 rounded-md border border-trait object-cover hover:opacity-90" loading="lazy" />
-            </a>
-          ))}
-        </div>
-      )}
+      <Photos m={m} />
     </div>
   );
 }

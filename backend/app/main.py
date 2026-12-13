@@ -73,9 +73,11 @@ def _indexer_si_vide():
 @app.on_event("startup")
 def charger_parametres():
     """F8 : réglages choisis dans le dashboard (modèle, seuil, RAG), gardés dans la table parametres."""
-    from .database import SessionLocal
+    from .database import SessionLocal, engine
+    from .models import Parametre
     from .services.parametres import appliquer
     try:
+        Parametre.__table__.create(bind=engine, checkfirst=True)   # table créée si elle manque encore
         with SessionLocal() as db:
             appliquer(db)
     except Exception as e:   # table absente (lancez creer_admin.py) : on garde les valeurs du .env
