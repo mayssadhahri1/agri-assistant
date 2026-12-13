@@ -60,6 +60,17 @@ FORMAT_JSON = (
     "questions_complementaires (liste, vide si tu es sûr). Le texte des valeurs est dans la langue demandée."
 )
 
+# Question sans photo : le modèle ne doit pas parler d'une photo qu'il n'a pas, et une question de
+# connaissance (taille, irrigation, calendrier) n'est pas forcément un « problème » à diagnostiquer.
+SANS_PHOTO = {
+    "fr": ("AUCUNE photo n'est jointe : ne parle jamais de photo ou d'image. Réponds à partir de la question, "
+           "du contexte et des extraits. Observations = ce que décrit l'agriculteur. Si la question ne décrit pas "
+           "un problème (taille, irrigation, semis, récolte...), mets dans diagnostic la réponse courte à la question."),
+    "ar": ("لا توجد أي صورة مرفقة: لا تتحدث أبداً عن صورة. أجب انطلاقاً من السؤال والسياق والمقتطفات. "
+           "الملاحظات = ما يصفه الفلاح. إذا لم يصف السؤال مشكلة (تقليم، ري، زراعة، جني...)، "
+           "ضع في التشخيص الجواب القصير عن السؤال."),
+}
+
 TITRES = {
     "fr": {"obs": "Ce que je vois", "diag": "Diagnostic probable", "conf": "confiance",
            "causes": "Causes possibles", "actions": "Ce que je conseille",
@@ -336,7 +347,8 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
     demande = {
         "model": settings.vlm_modele,
         "messages": [
-            {"role": "system", "content": CONSIGNES.get(langue, CONSIGNES["fr"]) + "\n" + FORMAT_JSON},
+            {"role": "system", "content": CONSIGNES.get(langue, CONSIGNES["fr"]) + "\n" + FORMAT_JSON
+             + ("" if images else "\n" + SANS_PHOTO.get(langue, SANS_PHOTO["fr"]))},
             message_user,
         ],
         "format": SCHEMA_REPONSE,

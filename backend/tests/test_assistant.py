@@ -164,3 +164,12 @@ def test_reponse_json_coupee_reparee():
     assert d["diagnostic"] == "Œil de paon" and d["confiance"] == 0.8 and d["causes"][0] == "Humidité"
     assert lire_json('{"diagnostic": "Mildiou"}') == {"diagnostic": "Mildiou"}
     assert lire_json("pas de json") is None
+
+
+def test_consigne_sans_photo(client, agriculteur):
+    """Sans photo, le modèle reçoit la consigne de ne pas parler de photo."""
+    cid = conversation(client, agriculteur)
+    poser(client, agriculteur, cid, "Comment tailler un jeune olivier ?")
+    assert "AUCUNE photo" in RESEAU.derniere_demande["messages"][0]["content"]
+    poser(client, agriculteur, cid, "Et sur cette feuille ?", [photo_jpeg()])
+    assert "AUCUNE photo" not in RESEAU.derniere_demande["messages"][0]["content"]
