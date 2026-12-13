@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
-from .routers import admin, assistant, auth, conversations, documents, expert, parcelles
+from .routers import admin, assistant, auth, conversations, documents, expert, parcelles, supervision
 from .services.photos import UPLOAD_DIR
 
 # F2 : dossier du modèle d'embeddings du RAG (à mettre sur D: si le disque C: est plein)
@@ -71,6 +71,18 @@ def _indexer_si_vide():
 
 
 @app.on_event("startup")
+def charger_parametres():
+    """F8 : réglages choisis dans le dashboard (modèle, seuil, RAG), gardés dans la table parametres."""
+    from .database import SessionLocal
+    from .services.parametres import appliquer
+    try:
+        with SessionLocal() as db:
+            appliquer(db)
+    except Exception as e:   # table absente (lancez creer_admin.py) : on garde les valeurs du .env
+        print(f"[Paramètres] valeurs du .env utilisées : {type(e).__name__}")
+
+
+@app.on_event("startup")
 def preparer_rag():
     if settings.rag_indexation_auto:
         import threading
@@ -83,6 +95,7 @@ app.include_router(conversations.router)
 app.include_router(assistant.router)     # état de l'assistant IA (Ollama)
 app.include_router(expert.router)        # F7 : file de l'expert
 app.include_router(documents.router)     # F8 : gestion des documents du RAG
+app.include_router(supervision.router)   # F8 : parcelles, conversations, journal, réglages (admin)
 
 # RAG : chargé seulement si chromadb / sentence-transformers sont installés,
 # pour que le reste de l'API démarre même sans ces bibliothèques lourdes.

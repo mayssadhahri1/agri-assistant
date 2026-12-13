@@ -11,7 +11,7 @@ const DOSSIER = {
     sources: [{ source: "guide_olivier.pdf", page: 12, extrait: "Le cycloconium…" }],
     outils: [{ outil: "rag", succes: true, resultat: "3 extraits", duree_ms: 120 }, { outil: "vlm", succes: true, resultat: "réponse", duree_ms: 7000 }] },
   avis: [{ utile: false, commentaire: "Ce n'est pas ça", created_at: "2026-12-01T09:04:00" }],
-  correction: null, expert_nom: null, traite_le: null,
+  correction: null, expert_nom: null, traite_le: null, dans_base: false,
 };
 
 // Sur un petit écran (jsdom), aucun dossier n'est ouvert d'office : on clique sur le premier
@@ -61,5 +61,20 @@ describe("File de l'expert", () => {
     await userEvent.click(screen.getByRole("button", { name: "Enregistrer la décision" }));
     await screen.findByText("Enregistré");
     expect(appels.find((a) => a.methode === "PATCH")!.corps).toEqual({ decision: "valide", correction: null });
+  });
+});
+
+describe("Correction vers la base de connaissances", () => {
+  it("ajoute une réponse corrigée à la base", async () => {
+    const CORRIGE = { ...DOSSIER, statut: "corrige", correction: "Œil de paon : cuivre.", expert_nom: "Salma Expert",
+      traite_le: "2026-12-01T10:00:00" };
+    const appels = fauxBackend({ ...connecte(EXPERT as never), "GET /expert/dossiers": [CORRIGE],
+      "POST /expert/dossiers/3/base": { ...CORRIGE, dans_base: true } });
+    rendre(<App />, { url: "/expert" });
+    await userEvent.click(await screen.findByRole("tab", { name: "Corrigé" }));
+    await ouvrirPremier();
+    await userEvent.click(await screen.findByRole("button", { name: "Ajouter à la base de connaissances" }));
+    await screen.findByText("Enregistré");
+    expect(appels.some((a) => a.methode === "POST" && a.chemin === "/expert/dossiers/3/base")).toBe(true);
   });
 });

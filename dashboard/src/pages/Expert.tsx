@@ -1,6 +1,6 @@
 // F7 : file de l'expert — dossiers à vérifier (liste à gauche, détail à droite) et décision.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Bot, Check, CircleSlash, Pencil, ThumbsDown, ThumbsUp, User as IconeUser } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookCheck, BookPlus, Bot, Check, CircleSlash, Pencil, ThumbsDown, ThumbsUp, User as IconeUser } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Bouton, Chargement, classeSaisie, cx, EnTete, Erreur, Notification, Onglets, Panneau, tonStatut, Vide } from "../components/ui";
 import { api, texteErreur, urlFichier } from "../lib/api";
@@ -105,6 +105,14 @@ function DetailDossier({ dossier, retour, fin }: { dossier: Dossier; retour: () 
     },
   });
 
+  const versBase = useMutation({
+    mutationFn: () => api<Dossier>(`/expert/dossiers/${dossier.id}/base`, { method: "POST" }),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["dossiers"] });
+      client.invalidateQueries({ queryKey: ["documents"] });
+      fin();
+    },
+  });
   const r = dossier.reponse;
   // « Corriger » part de la réponse de l'assistant ; « Rejeter » part d'un commentaire vide
   const choisirDecision = (v: Decision) => {
@@ -217,9 +225,25 @@ function DetailDossier({ dossier, retour, fin }: { dossier: Dossier; retour: () 
         <Panneau titre={t("decision")}>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge ton={tonStatut(dossier.statut)}>{tv("s", dossier.statut)}</Badge>
-            {dossier.expert_nom && <span className="text-encre-2">{t("traite_par")} {dossier.expert_nom} · {date(dossier.traite_le, langue)}</span>}
+            {dossier.expert_nom && <span className="text-encre-2">{t("traite_par")} {dossier.expert_nom}, {date(dossier.traite_le, langue)}</span>}
           </div>
-          {dossier.correction && <p className="mt-3 whitespace-pre-line rounded-md bg-surface-2 p-3 text-sm">{dossier.correction}</p>}
+          {dossier.correction && <p className="mt-3 whitespace-pre-line rounded-md bg-surface-2 p-3 text-sm" dir="auto">{dossier.correction}</p>}
+          {/* F7 : la bonne réponse enrichit la base de connaissances */}
+          {(dossier.statut === "valide" || dossier.statut === "corrige") && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-trait pt-4">
+              {dossier.dans_base ? (
+                <span className="inline-flex items-center gap-2 text-[13.5px] font-medium text-bon">
+                  <BookCheck className="size-4" aria-hidden />{t("ex_dans_base")}
+                </span>
+              ) : (<>
+                <p className="max-w-md text-[13px] text-encre-2">{t("ex_base_texte")}</p>
+                <Bouton variante="secondaire" chargement={versBase.isPending} onClick={() => versBase.mutate()}>
+                  <BookPlus className="size-4" aria-hidden />{t("ex_base")}
+                </Bouton>
+              </>)}
+              {versBase.isError && <div className="w-full"><Erreur message={texteErreur(versBase.error)} /></div>}
+            </div>
+          )}
         </Panneau>
       )}
     </article>

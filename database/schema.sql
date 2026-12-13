@@ -158,3 +158,12 @@ CREATE TABLE IF NOT EXISTS traitements (
   INDEX (parcelle_id),
   FOREIGN KEY (parcelle_id) REFERENCES parcelles(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- ---------- F8 : réglages de l'assistant modifiés depuis le dashboard ----------
+CREATE TABLE IF NOT EXISTS parametres (
+  cle          VARCHAR(50) PRIMARY KEY,
+  valeur       VARCHAR(255) NOT NULL,
+  modifie_par  INT NULL,
+  modifie_le   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (modifie_par) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;

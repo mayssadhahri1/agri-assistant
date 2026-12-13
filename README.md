@@ -717,6 +717,31 @@ Les agriculteurs, eux, utilisent l'application mobile.
 | Comptes | admin | valider / refuser les inscriptions, désactiver / réactiver, créer un compte (expert par défaut), recherche |
 | File de l'expert | admin, expert | dossiers à vérifier (confiance basse ou réponse jugée pas utile) : question, photos, réponse, outils de l'agent, documents consultés, avis ; décision *valider*, *corriger* (texte obligatoire) ou *rejeter* |
 | Documents | admin, expert | ajouter un PDF / Word / une page web avec culture, saison, région, langue, thème ; modifier, réindexer, supprimer ; **tester la recherche** (hybride, sens, mots-clés) |
+| Parcelles | admin | toutes les parcelles avec leur agriculteur, surface, GPS, nombre de questions et de traitements ; supprimer |
+| Conversations | admin | recherche par mot, culture, langue ; lecture de l'échange complet (photos, outils de l'agent, sources, avis, correction) ; supprimer |
+| Journal de l'agent | admin | chaque outil lancé (historique, météo, maladie, documents, VLM) avec sa durée et son résultat ; filtre « échecs seulement » |
+| Assistant IA | admin | choisir le modèle VLM parmi ceux installés dans Ollama, seuil de confiance, RAG activé ou non, nombre d'extraits, longueur des réponses |
+
+Dans **Comptes**, le menu « ⋯ » de chaque ligne permet aussi de **modifier** un compte (nom, contact, rôle, langue),
+de lui donner un **nouveau mot de passe** et de le **supprimer** avec toutes ses données (il faut taper son nom
+pour confirmer). Un administrateur ne peut être ni désactivé ni supprimé.
+
+Dans la **file de l'expert**, une réponse validée ou corrigée peut être **ajoutée à la base de connaissances** (F7) :
+la question et la bonne réponse deviennent un document Word indexé dans le RAG, que l'assistant utilise ensuite.
+
+Routes ajoutées pour ces pages :
+
+| Méthode | URL | Description |
+|---|---|---|
+| PATCH / DELETE | /admin/users/{id} | Modifier / supprimer un compte |
+| POST | /admin/users/{id}/mot-de-passe | Nouveau mot de passe donné par l'admin |
+| GET / DELETE | /admin/parcelles, /admin/parcelles/{id} | Toutes les parcelles / supprimer |
+| GET | /admin/conversations?q=&culture=&langue= | Conversations des agriculteurs |
+| GET | /admin/journal?outil=&echecs=true | Journal de l'agent |
+| GET / PATCH | /admin/parametres | Réglages de l'assistant (gardés dans la table `parametres`) |
+| POST | /expert/dossiers/{id}/base | Ajouter une réponse vérifiée à la base de connaissances |
+
+Après la mise à jour : `python creer_admin.py` (crée la table `parametres`), puis redémarrer le serveur.
 
 Interface en **français et en arabe** (de droite à gauche), thème clair et sombre, adaptée au téléphone.
 Chaque graphique a une vue « Voir les chiffres » (tableau), les états ont toujours une icône et un texte.
@@ -743,7 +768,7 @@ port : `$env:API_CIBLE="http://127.0.0.1:8001"; npm run dev`.
 
 ```powershell
 cd dashboard
-npm test             # 16 tests Vitest (connexion, rôles, tableau de bord, comptes, expert, documents)
+npm test             # 25 tests Vitest (connexion, rôles, tableau de bord, comptes, parcelles, conversations, journal, réglages, expert, documents)
 npm run build        # vérification TypeScript + fichiers dans dist/
 ```
 

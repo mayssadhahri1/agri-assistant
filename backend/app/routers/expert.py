@@ -7,17 +7,24 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import ExpertValidation, Message, Parcelle, User
+from ..models import Document, ExpertValidation, Message, Parcelle, User
 from ..schemas import AvisDetail, DecisionExpert, DossierExpert
 from ..security import require_roles
+from ..services import base_documents
 from .conversations import message_out
 
 router = APIRouter(prefix="/expert", tags=["Expert"])
 expert_requis = require_roles("expert", "admin")
+
+
+def fichier_correction(dossier_id: int) -> str:
+    """Nom du document Word créé quand l'expert ajoute une réponse à la base de connaissances."""
+    return f"correction_expert_{dossier_id}.docx"
 
 
 def dossier_out(db: Session, dossier: ExpertValidation) -> DossierExpert:
@@ -44,6 +51,7 @@ def dossier_out(db: Session, dossier: ExpertValidation) -> DossierExpert:
         correction=dossier.correction,
         expert_nom=dossier.expert.nom if dossier.expert else None,
         traite_le=dossier.traite_le,
+        dans_base=db.scalar(select(Document.id).where(Document.fichier == fichier_correction(dossier.id))) is not None,
     )
 
 
@@ -93,4 +101,53 @@ def decider(
     dossier.traite_le = datetime.now()
     db.commit()
     db.refresh(dossier)
+    return dossier_out(db, dossier)
+
+
+@router.post("/dossiers/{dossier_id}/base", response_model=DossierExpert)
+async def ajouter_a_la_base(dossier_id: int, db: Session = Depends(get_db), expert: User = Depends(expert_requis)):
+    """F7 : « les corrections des experts servent à améliorer la base de connaissances ».
+    La question et la bonne réponse (corrigée ou validée) deviennent un document du RAG :
+    l'assistant pourra s'en servir pour les prochaines questions semblables."""
+    dossier = _get_dossier(db, dossier_id)
+    if dossier.statut not in ("valide", "corrige"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Seule une réponse validée ou corrigée peut entrer dans la base")
+    infos = dossier_out(db, dossier)
+    if infos.dans_base:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cette réponse est déjà dans la base de connaissances")
+    bonne_reponse = dossier.correction if dossier.statut == "corrige" else dossier.message.contenu
+    langue = dossier.message.langue or "fr"
+
+    # Document Word court : question, diagnostic, réponse de l'expert
+    import docx
+    fichier = fichier_correction(dossier.id)
+    document = docx.Document()
+    document.add_heading(f"Réponse vérifiée par un expert (dossier {dossier.id})", level=1)
+    if infos.culture:
+        document.add_paragraph(f"Culture : {infos.culture}")
+    if infos.question:
+        document.add_paragraph(f"Question de l'agriculteur : {infos.question.contenu}")
+    if dossier.message.diagnostic:
+        document.add_paragraph(f"Diagnostic : {dossier.message.diagnostic}")
+    for ligne in (bonne_reponse or "").splitlines():
+        if ligne.strip():
+            document.add_paragraph(ligne.strip())
+    dossier_docs = base_documents.DOSSIER_DOCUMENTS   # lu ici : les tests le remplacent par un dossier temporaire
+    dossier_docs.mkdir(parents=True, exist_ok=True)
+    document.save(dossier_docs / fichier)
+
+    titre = f"Correction d'expert : {dossier.message.diagnostic}" if dossier.message.diagnostic \
+        else f"Correction d'expert n° {dossier.id}"
+    doc = Document(titre=titre[:255], fichier=fichier, type="docx", culture=infos.culture,
+                   theme="correction d'expert", langue=langue, uploaded_by=expert.id)
+    db.add(doc)
+    db.commit()
+    try:
+        await run_in_threadpool(base_documents.indexer, doc)
+    except base_documents.RAGIndisponible as e:
+        db.delete(doc)
+        db.commit()
+        (dossier_docs / fichier).unlink(missing_ok=True)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+    db.commit()
     return dossier_out(db, dossier)

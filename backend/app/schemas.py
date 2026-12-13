@@ -100,6 +100,40 @@ class CompteCreeParAdmin(UserCreate):
         return self
 
 
+class CompteModifie(BaseModel):
+    """F6 : l'admin modifie un compte. Seuls les champs envoyés changent."""
+    nom: str | None = Field(default=None, min_length=2, max_length=100)
+    email: EmailStr | None = None
+    telephone: str | None = Field(default=None, max_length=25)
+    role: Role | None = None
+    langue: Langue | None = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def clean_email(cls, v):
+        return (v.strip().lower() or None) if isinstance(v, str) else v
+
+    @field_validator("telephone", mode="before")
+    @classmethod
+    def clean_phone(cls, v):
+        return verifier_telephone(v)
+
+    @field_validator("nom")
+    @classmethod
+    def clean_nom(cls, v: str | None):
+        return v.strip() if v else v
+
+
+class NouveauMotDePasse(BaseModel):
+    """F6 : l'admin donne un nouveau mot de passe (compte bloqué, mot de passe oublié)."""
+    nouveau_mot_de_passe: str
+
+    @field_validator("nouveau_mot_de_passe")
+    @classmethod
+    def regles(cls, v: str):
+        return verifier_mot_de_passe(v)
+
+
 class ProfilUpdate(BaseModel):
     """PATCH /auth/me : seuls les champs envoyés sont modifiés."""
 
@@ -156,6 +190,13 @@ class InscriptionOut(UserOut):
     """Réponse de /auth/register : le compte est créé mais doit être validé."""
 
     message: str = "Compte créé. Il doit être validé par un administrateur avant de pouvoir se connecter."
+
+
+class CompteAdminOut(UserOut):
+    """Compte vu par l'admin, avec son activité."""
+    nb_parcelles: int = 0
+    nb_questions: int = 0
+    derniere_activite: datetime | None = None
 
 
 class Token(BaseModel):
@@ -301,6 +342,7 @@ class DossierExpert(BaseModel):
     correction: str | None = None
     expert_nom: str | None = None
     traite_le: datetime | None = None
+    dans_base: bool = False                # F7 : la réponse validée / corrigée a été ajoutée au RAG
 
 
 class JourMeteo(BaseModel):
@@ -564,3 +606,77 @@ class StatsAdmin(BaseModel):
     expert: StatsExpert = StatsExpert()
     assistant: StatsAssistant = StatsAssistant()
     documents: int = 0                       # documents dans la base de connaissances
+
+
+# =====================================================================
+#  Supervision par l'administrateur (F8) : parcelles, conversations, journal, réglages
+# =====================================================================
+class ProprietaireOut(BaseModel):
+    id: int
+    nom: str
+
+
+class ParcelleAdminOut(BaseModel):
+    id: int
+    nom: str
+    culture: Culture
+    surface_ha: float | None = None
+    gps: bool = False
+    date_plantation: date | None = None
+    created_at: datetime
+    proprietaire: ProprietaireOut
+    nb_conversations: int = 0
+    nb_questions: int = 0
+    nb_traitements: int = 0
+    derniere_question: datetime | None = None
+
+
+class ConversationAdminOut(BaseModel):
+    id: int
+    titre: str | None = None
+    created_at: datetime
+    agriculteur: ProprietaireOut
+    parcelle: str | None = None
+    culture: str | None = None
+    nb_questions: int = 0
+    derniere_question: str | None = None
+    derniere_date: datetime | None = None
+    dernier_diagnostic: str | None = None
+    langue: Langue | None = None
+    avec_photos: bool = False
+    a_verifier: bool = False
+
+
+class TraceOut(BaseModel):
+    """F3 / F8 : un appel d'outil de l'agent (journal)."""
+    id: int
+    outil: str
+    succes: bool
+    entree: str | None = None
+    sortie: str | None = None
+    duree_ms: int | None = None
+    created_at: datetime
+    message_id: int
+    conversation_id: int
+    question: str | None = None
+
+
+class ParametresOut(BaseModel):
+    """F8 : réglages de l'assistant (« gérer les modèles » du cahier des charges)."""
+    vlm_modele: str
+    modeles_installes: list[str] = []
+    ollama: bool = False
+    seuil_confiance: float
+    rag_actif: bool
+    rag_nb_passages: int
+    vlm_max_mots: int
+    modifie_le: datetime | None = None
+    modifie_par: str | None = None
+
+
+class ParametresIn(BaseModel):
+    vlm_modele: str | None = Field(default=None, min_length=1, max_length=100)
+    seuil_confiance: float | None = Field(default=None, ge=0, le=1)
+    rag_actif: bool | None = None
+    rag_nb_passages: int | None = Field(default=None, ge=1, le=8)
+    vlm_max_mots: int | None = Field(default=None, ge=100, le=4000)

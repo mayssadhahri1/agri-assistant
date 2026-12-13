@@ -1,5 +1,5 @@
 // Composants communs : boutons, badges, panneaux, fenêtres, champs, onglets, messages.
-import { AlertTriangle, BarChart3, CheckCircle2, Clock, Loader2, Table2, X, XCircle } from "lucide-react";
+import { AlertTriangle, BarChart3, CheckCircle2, Clock, Loader2, MoreHorizontal, Table2, X, XCircle, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { useLangue } from "../lib/i18n";
 
@@ -47,7 +47,7 @@ export function Badge({ ton, children, icone = true }: { ton: Ton; children: Rea
   };
   const Icone = { bon: CheckCircle2, attention: Clock, critique: XCircle, neutre: null, info: null }[ton];
   return (
-    <span className={cx("inline-flex items-center gap-1 rounded px-1.5 py-[3px] text-[12px] font-medium leading-none", styles[ton])}>
+    <span className={cx("inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-[3px] text-[12px] font-medium leading-none", styles[ton])}>
       {icone && Icone && <Icone className="size-3" aria-hidden />}
       {children}
     </span>
@@ -227,5 +227,78 @@ export function Notification({ message }: { message: string | null }) {
       <CheckCircle2 className="size-4 text-nav-accent" aria-hidden />
       {message}
     </div>
+  );
+}
+
+/** Menu « ⋯ » d'une ligne : quelques actions, la dernière peut être dangereuse (en rouge). */
+export function MenuActions({ label, actions }:
+  { label: string; actions: { label: string; icone: LucideIcon; onClick: () => void; danger?: boolean }[] }) {
+  const [ouvert, setOuvert] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ouvert) return;
+    const fermer = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOuvert(false);
+    };
+    document.addEventListener("mousedown", fermer);
+    document.addEventListener("keydown", fermer);
+    return () => { document.removeEventListener("mousedown", fermer); document.removeEventListener("keydown", fermer); };
+  }, [ouvert]);
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOuvert(!ouvert)} aria-label={label} aria-haspopup="menu" aria-expanded={ouvert}
+        className="grid size-7.5 place-items-center rounded-md text-encre-2 hover:bg-surface-2 hover:text-encre">
+        <MoreHorizontal className="size-4" aria-hidden />
+      </button>
+      {ouvert && (
+        <div role="menu" className="absolute end-0 top-full z-20 mt-1 min-w-48 rounded-lg border border-trait bg-surface p-1 shadow-xl">
+          {actions.map(({ label: l, icone: Icone, onClick, danger }, i) => (
+            <button key={l} role="menuitem" onClick={() => { setOuvert(false); onClick(); }}
+              className={cx("flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-start text-[13.5px]",
+                danger ? "text-critique hover:bg-critique-pale" : "hover:bg-surface-2",
+                danger && i > 0 && "mt-1 border-t border-trait pt-2")}>
+              <Icone className="size-4" aria-hidden />{l}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Fenêtre de confirmation d'une suppression : explique ce qui sera effacé. */
+export function Confirmation({ ouverte, titre, texte, conseil, confirmer, annuler, enCours, erreur, motCle }:
+  { ouverte: boolean; titre: string; texte: string; conseil?: string; confirmer: () => void; annuler: () => void;
+    enCours?: boolean; erreur?: string | null; motCle?: string }) {
+  const { t } = useLangue();
+  const [saisie, setSaisie] = useState("");
+  useEffect(() => { if (!ouverte) setSaisie(""); }, [ouverte]);
+  const pret = !motCle || saisie.trim() === motCle;
+  return (
+    <Fenetre ouverte={ouverte} titre={titre} fermer={annuler}>
+      <div className="flex gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-critique-pale text-critique">
+          <AlertTriangle className="size-[18px]" aria-hidden />
+        </span>
+        <div className="space-y-2 text-[14px]">
+          <p>{texte}</p>
+          {conseil && <p className="text-encre-2">{conseil}</p>}
+        </div>
+      </div>
+      {motCle && (
+        <label className="mt-5 block">
+          <span className="mb-1.5 block text-[13px] font-medium">{t("cp_supprimer_confirmer")} : <strong>{motCle}</strong></span>
+          <input className={classeSaisie} value={saisie} onChange={(e) => setSaisie(e.target.value)} autoComplete="off" />
+        </label>
+      )}
+      {erreur && <div className="mt-4"><Erreur message={erreur} /></div>}
+      <div className="mt-6 flex justify-end gap-2">
+        <Bouton variante="discret" onClick={annuler}>{t("annuler")}</Bouton>
+        <button onClick={confirmer} disabled={!pret || enCours}
+          className="inline-flex h-9 items-center gap-1.5 rounded-md bg-critique px-3.5 text-[13.5px] font-medium text-white hover:brightness-95 disabled:opacity-45 dark:text-fond">
+          {enCours && <Loader2 className="size-3.5 animate-spin" aria-hidden />}{t("supprimer_definitivement")}
+        </button>
+      </div>
+    </Fenetre>
   );
 }

@@ -212,3 +212,15 @@ class Traitement(Base):
     quantite: Mapped[str | None] = mapped_column(String(100))  # texte libre, noté par l'agriculteur
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class Parametre(Base):
+    """F8 : réglage de l'assistant modifié par l'administrateur (modèle VLM, seuil de confiance, RAG...).
+    Les valeurs de cette table remplacent celles du fichier .env au démarrage du serveur."""
+
+    __tablename__ = "parametres"
+
+    cle: Mapped[str] = mapped_column(String(50), primary_key=True)
+    valeur: Mapped[str] = mapped_column(String(255))
+    modifie_par: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    modifie_le: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

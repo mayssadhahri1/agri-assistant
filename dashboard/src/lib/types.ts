@@ -19,6 +19,12 @@ export interface Utilisateur {
   created_at: string;
 }
 
+export interface Compte extends Utilisateur {
+  nb_parcelles: number;
+  nb_questions: number;
+  derniere_activite: string | null;
+}
+
 export interface Jeton {
   access_token: string;
   token_type: string;
@@ -75,6 +81,14 @@ export interface Message {
   photos: Photo[];
   sources: { source: string | null; page: number | null; extrait: string | null }[];
   outils: { outil: string; succes: boolean; resultat: string | null; duree_ms: number | null }[];
+  avis_utile?: boolean | null;
+  verification?: {
+    statut: StatutExpert;
+    motif: string | null;
+    correction: string | null;
+    expert_nom: string | null;
+    traite_le: string | null;
+  } | null;
 }
 
 export interface Dossier {
@@ -89,6 +103,7 @@ export interface Dossier {
   correction: string | null;
   expert_nom: string | null;
   traite_le: string | null;
+  dans_base: boolean;
 }
 
 export interface Document {
@@ -115,4 +130,74 @@ export interface Resultat {
   distance: number | null;
   score_bm25: number | null;
   score: number;
+}
+
+export interface Proprietaire {
+  id: number;
+  nom: string;
+}
+
+export interface ParcelleAdmin {
+  id: number;
+  nom: string;
+  culture: Culture;
+  surface_ha: number | null;
+  gps: boolean;
+  date_plantation: string | null;
+  created_at: string;
+  proprietaire: Proprietaire;
+  nb_conversations: number;
+  nb_questions: number;
+  nb_traitements: number;
+  derniere_question: string | null;
+}
+
+export interface ConversationAdmin {
+  id: number;
+  titre: string | null;
+  created_at: string;
+  agriculteur: Proprietaire;
+  parcelle: string | null;
+  culture: string | null;
+  nb_questions: number;
+  derniere_question: string | null;
+  derniere_date: string | null;
+  dernier_diagnostic: string | null;
+  langue: Langue | null;
+  avec_photos: boolean;
+  a_verifier: boolean;
+}
+
+export interface ConversationDetail {
+  id: number;
+  parcelle_id: number | null;
+  titre: string | null;
+  created_at: string;
+  nb_messages: number;
+  messages: Message[];
+}
+
+export interface Trace {
+  id: number;
+  outil: string;
+  succes: boolean;
+  entree: string | null;
+  sortie: string | null;
+  duree_ms: number | null;
+  created_at: string;
+  message_id: number;
+  conversation_id: number;
+  question: string | null;
+}
+
+export interface Parametres {
+  vlm_modele: string;
+  modeles_installes: string[];
+  ollama: boolean;
+  seuil_confiance: number;
+  rag_actif: boolean;
+  rag_nb_passages: number;
+  vlm_max_mots: number;
+  modifie_le: string | null;
+  modifie_par: string | null;
 }

@@ -1,6 +1,6 @@
 // Mise en page : menu latéral sombre (à droite en arabe), barre du haut sur téléphone, contenu.
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, LayoutDashboard, LogOut, Menu, Moon, Stethoscope, Sun, Users, X } from "lucide-react";
+import { Activity, BookOpen, Cpu, LayoutDashboard, LogOut, MapPinned, Menu, MessagesSquare, Moon, Stethoscope, Sun, Users, X } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { api } from "../lib/api";
@@ -29,11 +29,17 @@ export default function Layout() {
     ...(admin ? [{ titre: t("nav_pilotage"), liens: [
       { vers: "/", icone: LayoutDashboard, label: t("nav_tableau") },
       { vers: "/comptes", icone: Users, label: t("nav_comptes") },
+      { vers: "/parcelles", icone: MapPinned, label: t("nav_parcelles") },
+      { vers: "/conversations", icone: MessagesSquare, label: t("nav_conversations") },
     ] }] : []),
     { titre: t("nav_connaissances"), liens: [
       { vers: "/expert", icone: Stethoscope, label: t("nav_expert"), compteur: enAttente.data?.length },
       { vers: "/documents", icone: BookOpen, label: t("nav_documents") },
     ] },
+    ...(admin ? [{ titre: t("nav_systeme"), liens: [
+      { vers: "/journal", icone: Activity, label: t("nav_journal") },
+      { vers: "/assistant", icone: Cpu, label: t("nav_assistant") },
+    ] }] : []),
   ];
 
   const boutonBas = "grid size-8 place-items-center rounded-md text-nav-texte transition-colors hover:bg-white/8 hover:text-nav-actif";

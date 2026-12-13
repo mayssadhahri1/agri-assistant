@@ -1,7 +1,7 @@
 """Routes réservées à l'administrateur : validation des comptes."""
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Response, HTTPException, Query, status
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import AgentTrace, Conversation, Document, ExpertValidation, Feedback, Message, Parcelle, Photo, User
 from ..schemas import (
-    CompteCreeParAdmin,
+    CompteAdminOut, CompteCreeParAdmin, CompteModifie, MessageInfo, NouveauMotDePasse,
     MaladieFrequente, StatsAdmin, StatsAssistant, StatsComptes, StatsExpert, StatsOutil, StatsParcelles, StatsPhotos, StatsQuestions, StatsSatisfaction, StatutCompte, UserOut,
 )
 from ..security import hash_password, require_roles
+from ..services.photos import supprimer_fichier
 
 # Toutes les routes de ce fichier exigent un token d'un compte "admin"
 router = APIRouter(prefix="/admin", tags=["Administration"])
@@ -44,17 +45,28 @@ def _decider(db: Session, admin: User, user_id: int, nouveau_statut: str) -> Use
     return appliquer_decision(db, admin, _get_user(db, user_id), nouveau_statut)
 
 
-@router.get("/users", response_model=list[UserOut])
+@router.get("/users", response_model=list[CompteAdminOut])
 def lister_comptes(
     statut: StatutCompte | None = Query(default=None, description="Filtrer : en_attente, valide ou refuse"),
     db: Session = Depends(get_db),
     admin: User = Depends(admin_requis),
 ):
-    """Liste des comptes (les plus récents d'abord). Mettre `statut=en_attente` pour voir les demandes."""
+    """Liste des comptes (les plus récents d'abord), avec leur activité. `statut=en_attente` = les demandes."""
     query = select(User).order_by(User.created_at.desc(), User.id.desc())
     if statut:
         query = query.where(User.statut == statut)
-    return db.scalars(query).all()
+    users = db.scalars(query).all()
+    # Activité de chaque compte en 2 requêtes (et pas une par compte)
+    parcelles = dict(db.execute(select(Parcelle.user_id, func.count()).group_by(Parcelle.user_id)).all())
+    questions = {uid: (n, derniere) for uid, n, derniere in db.execute(
+        select(Conversation.user_id, func.count(Message.id), func.max(Message.created_at))
+        .join(Message, Message.conversation_id == Conversation.id)
+        .where(Message.role == "user").group_by(Conversation.user_id)).all()}
+    return [CompteAdminOut.model_validate(u).model_copy(update={
+        "nb_parcelles": parcelles.get(u.id, 0),
+        "nb_questions": questions.get(u.id, (0, None))[0],
+        "derniere_activite": questions.get(u.id, (0, None))[1],
+    }) for u in users]
 
 
 @router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
@@ -116,6 +128,57 @@ def refuser_compte(user_id: int, db: Session = Depends(get_db),
                    admin: User = Depends(admin_requis)):
     """Refuse le compte : la connexion est bloquée (un token déjà donné ne marche plus)."""
     return _decider(db, admin, user_id, "refuse")
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def modifier_compte(user_id: int, data: CompteModifie, db: Session = Depends(get_db),
+                    admin: User = Depends(admin_requis)):
+    """F6 : modifie le nom, l'email, le téléphone, le rôle ou la langue d'un compte."""
+    user = _get_user(db, user_id)
+    champs = data.model_dump(exclude_unset=True)
+    if "role" in champs and champs["role"] != user.role and user.role == "admin":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Impossible de retirer le rôle d'un administrateur")
+    if champs.get("email", user.email) is None and champs.get("telephone", user.telephone) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Il faut garder au moins un email ou un téléphone")
+    for cle, valeur in champs.items():
+        if cle in ("nom", "role", "langue") and valeur is None:
+            continue
+        setattr(user, cle, valeur)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email ou téléphone déjà utilisé par un autre compte")
+    db.refresh(user)
+    return user
+
+
+@router.post("/users/{user_id}/mot-de-passe", response_model=MessageInfo)
+def changer_mot_de_passe_compte(user_id: int, data: NouveauMotDePasse, db: Session = Depends(get_db),
+                                admin: User = Depends(admin_requis)):
+    """F6 : l'admin donne un nouveau mot de passe (la personne l'a oublié)."""
+    user = _get_user(db, user_id)
+    user.password_hash = hash_password(data.nouveau_mot_de_passe)
+    db.commit()
+    return MessageInfo(message="Mot de passe modifié")
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def supprimer_compte(user_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_requis)):
+    """F6 : supprime un compte et toutes ses données (parcelles, conversations, photos).
+    Un administrateur ne peut pas être supprimé ; pour bloquer un compte sans rien effacer : « désactiver »."""
+    user = _get_user(db, user_id)
+    if user.id == admin.id or user.role == "admin":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Impossible de supprimer un administrateur")
+    # Fichiers à effacer du disque (photos et lectures vocales de ses conversations)
+    messages = db.scalars(select(Message).join(Conversation).where(Conversation.user_id == user.id)).all()
+    chemins = [p.chemin for m in messages for p in m.photos]
+    chemins += [f"audio/reponse_{m.id}.mp3" for m in messages if m.role == "assistant"]
+    db.delete(user)        # parcelles, conversations, avis... : supprimés par la base (ON DELETE CASCADE)
+    db.commit()
+    for chemin in chemins:
+        supprimer_fichier(chemin)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _compter_par(db: Session, colonne, *conditions) -> dict[str, int]:

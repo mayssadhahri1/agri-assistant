@@ -32,3 +32,16 @@ export function ilYA(iso: string, langue = "fr"): string {
   if (ecart < 86400) return rtf.format(-Math.round(ecart / 3600), "hour");
   return rtf.format(-Math.round(ecart / 86400), "day");
 }
+
+/** « mars 2019 » */
+export function mois(iso: string | null | undefined, langue = "fr"): string {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat(langue === "ar" ? "ar-TN" : "fr-FR", { month: "long", year: "numeric" }).format(new Date(iso));
+}
+
+/** « 13 déc. 2026 » (sans l'heure) */
+export function jour(iso: string | null | undefined, langue = "fr"): string {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat(langue === "ar" ? "ar-TN" : "fr-FR", { day: "numeric", month: "short", year: "numeric" })
+    .format(new Date(iso));
+}
