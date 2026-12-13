@@ -240,6 +240,46 @@ def _confiance(valeur) -> float | None:
     return round(min(max(c, 0.0), 1.0), 2)
 
 
+def lire_json(brut: str) -> dict | None:
+    """Lit la réponse JSON du modèle. Si elle a été coupée (limite VLM_MAX_MOTS atteinte), on la répare :
+    on ferme le texte, les listes et les accolades restés ouverts, pour garder tout ce qui a été écrit
+    au lieu d'afficher du JSON brut à l'agriculteur."""
+    try:
+        donnees = json.loads(brut)
+        return donnees if isinstance(donnees, dict) else None
+    except ValueError:
+        pass
+    debut = brut.find("{")
+    if debut < 0:
+        return None
+    texte = brut[debut:]
+    for fin in range(len(texte), max(len(texte) - 400, 0), -1):   # on recule si la coupure tombe mal
+        morceau, pile, dans_texte, echappe = texte[:fin], [], False, False
+        for c in morceau:
+            if dans_texte:
+                if echappe:
+                    echappe = False
+                elif c == "\\":
+                    echappe = True
+                elif c == '"':
+                    dans_texte = False
+            elif c == '"':
+                dans_texte = True
+            elif c in "{[":
+                pile.append("}" if c == "{" else "]")
+            elif c in "}]" and pile:
+                pile.pop()
+        reparation = morceau + ('"' if dans_texte else "")
+        reparation = reparation.rstrip().rstrip(",").rstrip(":")
+        try:
+            donnees = json.loads(reparation + "".join(reversed(pile)))
+            if isinstance(donnees, dict) and donnees:
+                return donnees
+        except ValueError:
+            continue
+    return None
+
+
 def mettre_en_forme(donnees: dict, langue: str) -> tuple[str, str | None, float | None]:
     """JSON du modèle -> (texte pour l'agriculteur, diagnostic, confiance)."""
     t = TITRES.get(langue, TITRES["fr"])
@@ -323,11 +363,8 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
     temps_ms = int((time.perf_counter() - debut) * 1000)
 
     brut = (resultat.get("message") or {}).get("content", "").strip()
-    try:
-        donnees = json.loads(brut)
-        if not isinstance(donnees, dict):
-            raise ValueError
-    except ValueError:
+    donnees = lire_json(brut)
+    if donnees is None:
         # Le modèle n'a pas respecté le JSON : on garde son texte tel quel
         return ReponseVLM(contenu=brut or "…", diagnostic=None, confiance=None, temps_ms=temps_ms)
 

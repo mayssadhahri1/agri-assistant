@@ -53,7 +53,11 @@ class Preparation:
         """Texte ajouté à la question envoyée au VLM."""
         lignes = []
         if self.historique:
-            lignes.append("Diagnostics précédents sur cette parcelle : " + " ; ".join(self.historique))
+            # Contexte seulement : un petit modèle a tendance à répéter l'ancien diagnostic même si la
+            # nouvelle question parle d'autre chose (taille, irrigation...) — d'où la consigne explicite.
+            lignes.append("Diagnostics précédents sur cette parcelle (contexte seulement : réponds à la NOUVELLE "
+                          "question, ne reprends un ancien diagnostic que si elle décrit les mêmes symptômes) : "
+                          + " ; ".join(self.historique))
         if self.traitements:
             lignes.append("Traitements faits récemment : " + " ; ".join(self.traitements))
         if self.meteo:

@@ -133,7 +133,11 @@ def juger(ollama: str, modele: str, q: dict, reponse: str, extraits: list[str]) 
 
 
 # ------------------------------------------------------------------ évaluation
-def evaluer_question(api: Api, q: dict, parcelle_id: int, k: int) -> dict:
+def evaluer_question(api: Api, q: dict, k: int) -> dict:
+    # Une parcelle neuve par question : chaque cas est indépendant (l'historique d'une question
+    # précédente ne doit pas influencer la suivante)
+    parcelle_id = api.appel("POST", "/parcelles", {"nom": f"Évaluation {q['id']}", "culture": q["culture"],
+                                                    "latitude": POSITION[0], "longitude": POSITION[1]})["id"]
     conv = api.appel("POST", "/conversations", {"parcelle_id": parcelle_id, "titre": f"Évaluation {q['id']}"})
     photos = [DOSSIER / "photos" / q["photo"]] if q.get("photo") else []
     debut = time.perf_counter()
@@ -146,7 +150,7 @@ def evaluer_question(api: Api, q: dict, parcelle_id: int, k: int) -> dict:
     attendues = q.get("sources_attendues", [])
     return {
         "id": q["id"], "langue": q["langue"], "culture": q["culture"], "question": q["question"],
-        "conversation_id": conv["id"], "duree_s": round(duree, 2), "avec_photo": bool(photos),
+        "conversation_id": conv["id"], "parcelle_id": parcelle_id, "duree_s": round(duree, 2), "avec_photo": bool(photos),
         "depuis_cache": any("(cache)" in (o.get("resultat") or "") for o in rep.get("outils", [])),
         "erreur": sortie.get("assistant_erreur") or (None if rep else "pas de réponse"),
         "outils": outils, "outils_attendus": q["outils_attendus"], "bon_outils": outils == q["outils_attendus"],
@@ -278,16 +282,10 @@ def main():
         raise SystemExit("Ollama ne répond pas : lancez Ollama avant l'évaluation.")
     modele = etat.get("modele", "?")
 
-    parcelles = {}
-    for culture in sorted({q["culture"] for q in questions}):
-        parcelles[culture] = api.appel("POST", "/parcelles", {
-            "nom": f"Évaluation {culture}", "culture": culture,
-            "latitude": POSITION[0], "longitude": POSITION[1]})["id"]
-
     lignes = []
     try:
         for i, q in enumerate(questions, 1):
-            ligne = evaluer_question(api, q, parcelles[q["culture"]], a.k)
+            ligne = evaluer_question(api, q, a.k)
             if a.juge and not ligne["erreur"]:
                 ligne["juge"] = juger(a.ollama, a.juge, q, ligne["reponse"], ligne["extraits"])
             lignes.append(ligne)
@@ -297,8 +295,8 @@ def main():
         if not a.garder:
             for l in lignes:
                 api.appel("DELETE", f"/conversations/{l['conversation_id']}")
-            for pid in parcelles.values():
-                api.appel("DELETE", f"/parcelles/{pid}")
+            for l in lignes:
+                api.appel("DELETE", f"/parcelles/{l['parcelle_id']}")
 
     resume = resumer(lignes, a.k)
     date = datetime.now().strftime("%Y-%m-%d_%H%M")

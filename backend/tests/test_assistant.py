@@ -154,3 +154,13 @@ def test_choix_de_la_meteo_symptomes_varies():
     assert all(besoin_meteo(q) for q in ["Mes olives ont des piqûres", "لماذا تصفر أوراق الزيتون؟",
                                          "جريدة النخلة تيبس", "Des toiles couvrent mes régimes"])
     assert not besoin_meteo("Je trouve que la récolte est bonne")
+
+
+def test_reponse_json_coupee_reparee():
+    """Réponse coupée par la limite de jetons : on garde le texte au lieu d'afficher du JSON brut."""
+    from app.services.vlm import lire_json
+    coupe = '{"observations": "Taches rondes", "diagnostic": "Œil de paon", "confiance": 0.8, "causes": ["Humidité", "Arbre den'
+    d = lire_json(coupe)
+    assert d["diagnostic"] == "Œil de paon" and d["confiance"] == 0.8 and d["causes"][0] == "Humidité"
+    assert lire_json('{"diagnostic": "Mildiou"}') == {"diagnostic": "Mildiou"}
+    assert lire_json("pas de json") is None
