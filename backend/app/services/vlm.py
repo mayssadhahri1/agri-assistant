@@ -235,7 +235,14 @@ def ligne_sources(passages, langue: str) -> str:
 # ---------------------------------------------------------------- mise en forme
 def _liste(valeur) -> list[str]:
     if isinstance(valeur, list):
-        return [str(v).strip() for v in valeur if str(v).strip()]
+        # sans doublons : un petit modèle répète parfois la même ligne plusieurs fois
+        vus, sortie = set(), []
+        for v in valeur:
+            texte = str(v).strip()
+            if texte and texte.lower() not in vus:
+                vus.add(texte.lower())
+                sortie.append(texte)
+        return sortie
     if isinstance(valeur, str) and valeur.strip():
         return [valeur.strip()]
     return []

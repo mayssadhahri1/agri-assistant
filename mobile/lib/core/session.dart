@@ -27,7 +27,7 @@ class Utilisateur {
 class Session extends ChangeNotifier {
   // Adresse du PC sur le Wi-Fi (ipconfig -> Adresse IPv4). Modifiable dans l'application (icône serveur).
   // Pour l'émulateur Android, ce serait http://10.0.2.2:8000.
-  static const serveurParDefaut = 'http://192.168.100.12:8000';
+  static const serveurParDefaut = 'http://192.168.100.10:8000';
 
   late final Api api;
   late final SharedPreferences _prefs;

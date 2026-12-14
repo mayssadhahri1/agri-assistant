@@ -69,6 +69,11 @@ class Preparation:
         if self.predictions:
             lignes.append("Modèle de reconnaissance d'images (indicatif) : "
                           + ", ".join(f"{p.maladie} {round(p.probabilite * 100)} %" for p in self.predictions))
+            meilleur = self.predictions[0]
+            if meilleur.probabilite >= 0.6:
+                # modèle spécialisé entraîné sur les feuilles (F1 0,99) : plus fiable que le VLM pour nommer la maladie
+                lignes.append(f"Ce modèle spécialisé est très fiable sur les photos de feuilles : si les symptômes "
+                              f"visibles correspondent, donne « {meilleur.maladie} » comme diagnostic.")
         return "\n".join(lignes)
 
 

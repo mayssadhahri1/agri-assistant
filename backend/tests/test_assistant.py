@@ -181,3 +181,8 @@ def test_maladie_pas_de_score_avec_une_seule_classe():
     from app.services.maladies_image import reconnaitre
     assert reconnaitre([Image.new("RGB", (32, 32))], "agrumes") == []
     assert reconnaitre([Image.new("RGB", (32, 32))], "tomate")[0].maladie == "Mildiou"
+
+
+def test_listes_sans_doublons():
+    from app.services.vlm import _liste
+    assert _liste(["Vérifier les feuilles", "vérifier les feuilles ", "Arroser"]) == ["Vérifier les feuilles", "Arroser"]
