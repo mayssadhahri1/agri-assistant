@@ -121,9 +121,9 @@ Ces points sont à présenter tels quels à la soutenance.
 
 - **Modèle du VLM.** Le projet utilise `qwen3-vl:2b-instruct` au lieu de Qwen2-VL 7B. Le risque « manque de GPU » du cahier prévoit déjà des modèles plus petits. Le modèle se change dans le dashboard, page Assistant IA.
 - **Modèle de maladies.**
-  - L'application démarre avec un modèle pré-entraîné : tomate et agrumes, sans l'olivier.
-  - Le ViT affiné, avec l'olivier, s'obtient en lançant le notebook sur Colab. Il faut ensuite régler `MALADIE_MODELE` et `MALADIE_CULTURES`.
-  - Le F1 se mesure avec `evaluer_maladies.py`.
+  - Le ViT a été affiné sur Colab (notebook `entrainement_modele_maladies.ipynb`) : **accuracy 99,2 %, F1 macro 99,2 %** sur 1 958 images de test jamais vues (objectif F1 ≥ 85 % atteint).
+  - Il couvre 11 classes (10 de la tomate + le Huanglongbing de l'oranger). L'olivier n'est pas encore inclus : il faut ajouter un jeu de photos d'olivier et relancer le notebook.
+  - L'oranger n'a qu'une seule classe dans PlantVillage : l'application ne donne donc pas de score photo pour les agrumes (`MALADIE_CULTURES=tomate`), au lieu d'afficher un faux « 100 % ».
 - **Fine-tuning LoRA.** Le notebook est prêt, mais il faut un GPU (Colab T4) pour l'exécuter. Les résultats « avant / après » vont dans le rapport.
 - **Jeu de test.** 40 questions sont fournies ; le cahier en demande environ 200, validées par un expert.
 - **Fiches de la base de connaissances.**

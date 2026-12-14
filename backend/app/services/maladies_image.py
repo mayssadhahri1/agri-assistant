@@ -80,6 +80,13 @@ def reconnaitre(images, culture: str) -> list[Prediction]:
         return []
     plante = PLANTES[culture]
     pipe = _classifieur()
+    # Il faut au moins 2 classes pour cette plante (ex. malade / saine) : avec une seule classe
+    # (l'oranger de PlantVillage n'a que le Huanglongbing), le score serait toujours 100 %.
+    config = getattr(getattr(pipe, "model", None), "config", None)
+    if config is not None:
+        etiquettes = [e for e in config.id2label.values() if plante in e.lower()]
+        if len(etiquettes) < 2:
+            return []
     totaux: dict[str, float] = {}
     for image in images:
         scores = pipe(image.convert("RGB"), top_k=None)   # toutes les classes

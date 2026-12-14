@@ -173,3 +173,11 @@ def test_consigne_sans_photo(client, agriculteur):
     assert "AUCUNE photo" in RESEAU.derniere_demande["messages"][0]["content"]
     poser(client, agriculteur, cid, "Et sur cette feuille ?", [photo_jpeg()])
     assert "AUCUNE photo" not in RESEAU.derniere_demande["messages"][0]["content"]
+
+
+def test_maladie_pas_de_score_avec_une_seule_classe():
+    """Oranger : une seule classe dans PlantVillage (Huanglongbing) -> pas de faux « 100 % »."""
+    from PIL import Image
+    from app.services.maladies_image import reconnaitre
+    assert reconnaitre([Image.new("RGB", (32, 32))], "agrumes") == []
+    assert reconnaitre([Image.new("RGB", (32, 32))], "tomate")[0].maladie == "Mildiou"
