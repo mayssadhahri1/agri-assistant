@@ -36,6 +36,22 @@ TRADUCTIONS = [
 ]
 
 
+# nom français -> nom arabe (réponses en arabe)
+NOMS_AR = {
+    "Feuille saine": "ورقة سليمة", "Mildiou": "البياض الزغبي (الميلديو)", "Alternariose": "اللفحة المبكرة (الألترناريا)",
+    "Tache bactérienne": "التبقع البكتيري", "Cladosporiose (moisissure des feuilles)": "عفن الأوراق (الكلادوسبوريوم)",
+    "Septoriose": "تبقع الأوراق السبتوري", "Acariens (tétranyque)": "العنكبوت الأحمر (الأكاروس)",
+    "Tache cible (corynesporiose)": "التبقع الهدفي", "Virus des feuilles jaunes en cuillère (TYLCV)":
+    "فيروس تجعد واصفرار أوراق الطماطم", "Virus de la mosaïque": "فيروس الموزاييك",
+    "Huanglongbing (verdissement des agrumes)": "مرض اخضرار الحمضيات", "Œil de paon": "عين الطاووس",
+    "Acariose (Aculus olearius)": "أكاروس الزيتون",
+}
+
+
+def nom_maladie(maladie: str, langue: str) -> str:
+    return NOMS_AR.get(maladie, maladie) if langue == "ar" else maladie
+
+
 @dataclass
 class Prediction:
     maladie: str       # en français

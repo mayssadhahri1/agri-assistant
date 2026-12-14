@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from ..models import Conversation, Message, Traitement
 from .documents import Passage, chercher_passages
 from .maladies import Risque, evaluer_risques
-from .maladies_image import ModeleIndisponible, Prediction, culture_connue, reconnaitre
+from .maladies_image import ModeleIndisponible, Prediction, culture_connue, nom_maladie, reconnaitre
 from .meteo import Meteo, MeteoIndisponible, conseils_traitement, lire_meteo
 
 
@@ -325,6 +325,25 @@ def lignes_agent(prep: Preparation, langue: str) -> str:
     lignes += [f"- {risque} {r.niveau} : {r.maladie} {indic}" for r in prep.risques]
     if prep.predictions:
         photo = "التعرف على الصورة" if langue == "ar" else "Reconnaissance sur la photo"
-        lignes.append(f"- {photo} : " + ", ".join(f"{p.maladie} ({round(p.probabilite * 100)} %)"
+        lignes.append(f"- {photo} : " + ", ".join(f"{nom_maladie(p.maladie, langue)} ({round(p.probabilite * 100)} %)"
                                                     for p in prep.predictions) + f" {indic}")
     return "\n".join(lignes)
+
+
+SEUIL_MODELE_SUR = 0.8   # au-dessus, le modèle de maladies (F1 0,99 sur les feuilles) l'emporte sur le VLM
+
+
+def diagnostic_du_modele(prep: Preparation, langue: str) -> tuple[str, str] | None:
+    """Si le modèle spécialisé est très sûr d'une maladie, renvoie (diagnostic, phrase à ajouter en tête).
+    Le petit VLM se trompe souvent de nom de maladie ; le modèle entraîné sur les feuilles est bien plus fiable."""
+    if not prep.predictions:
+        return None
+    p = prep.predictions[0]
+    if p.probabilite < SEUIL_MODELE_SUR or p.maladie == "Feuille saine":
+        return None
+    nom, pourcent = nom_maladie(p.maladie, langue), round(p.probabilite * 100)
+    if langue == "ar":
+        phrase = f"نموذج التعرف على الأمراض (متخصص في صور الأوراق) يشير إلى: {nom} ({pourcent} %)."
+    else:
+        phrase = f"Le modèle de reconnaissance des maladies (spécialisé sur les photos de feuilles) indique : {nom} ({pourcent} %)."
+    return nom, phrase

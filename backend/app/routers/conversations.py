@@ -25,7 +25,7 @@ from ..schemas import (
     VerificationOut,
 )
 from ..security import get_current_user
-from ..services.agent import executer_agent, lignes_agent
+from ..services.agent import diagnostic_du_modele, executer_agent, lignes_agent
 from ..services.expert import confiance_trop_basse, envoyer_a_expert
 from ..services.limites import limiteur
 from ..services.langue import arabizi_vers_arabe, detecter_langue, est_arabizi
@@ -226,7 +226,11 @@ async def traiter_question(conv: Conversation, question: str, photos: list[Uploa
         return QuestionOut(message=message_out(message), photos_a_reprendre=a_reprendre,
                            assistant_erreur=erreur, tunisien_latin=tunisien_latin)
 
-    contenu = resultat.contenu
+    contenu, diagnostic = resultat.contenu, resultat.diagnostic
+    sur = diagnostic_du_modele(prep, message.langue or "fr")
+    if sur:   # le modèle de maladies est très sûr : son diagnostic passe en premier
+        diagnostic, phrase = sur
+        contenu = f"{phrase}\n\n{contenu}"
     infos = lignes_agent(prep, message.langue or "fr")
     if infos:  # météo et risques, ajoutés avant la liste des documents
         contenu = contenu.replace("\n\nDocuments consultés", f"\n\n{infos}\n\nDocuments consultés", 1) \
@@ -236,7 +240,7 @@ async def traiter_question(conv: Conversation, question: str, photos: list[Uploa
         role="assistant",
         contenu=contenu,
         langue=message.langue,
-        diagnostic=resultat.diagnostic,
+        diagnostic=diagnostic,
         confiance=resultat.confiance,
         temps_reponse_ms=resultat.temps_ms,
     )

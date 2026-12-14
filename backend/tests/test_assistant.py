@@ -186,3 +186,22 @@ def test_maladie_pas_de_score_avec_une_seule_classe():
 def test_listes_sans_doublons():
     from app.services.vlm import _liste
     assert _liste(["Vérifier les feuilles", "vérifier les feuilles ", "Arroser"]) == ["Vérifier les feuilles", "Arroser"]
+
+
+def test_phrases_repetees_supprimees():
+    from app.services.vlm import _sans_repetition
+    texte = "نصيحة: افحص الورقة. نصيحة: افحص الورقة. نصيحة: افحص الورقة. اتصل بخبير."
+    assert _sans_repetition(texte) == "نصيحة: افحص الورقة. اتصل بخبير."
+
+
+def test_diagnostic_du_modele_de_maladies_en_premier(client, agriculteur):
+    """Photo de tomate : le modèle de maladies est sûr (Mildiou) -> c'est le diagnostic affiché, aussi en arabe."""
+    from app.services import agent
+    ancien, agent.SEUIL_MODELE_SUR = agent.SEUIL_MODELE_SUR, 0.5   # le faux modèle donne 75 %
+    try:
+        cid = conversation(client, agriculteur, culture="tomate")
+        rep = poser(client, agriculteur, cid, "ما هذا المرض على ورقة الطماطم؟", [photo_jpeg()]).json()["reponse"]
+        assert rep["diagnostic"] == "البياض الزغبي (الميلديو)"
+        assert rep["contenu"].startswith("نموذج التعرف على الأمراض")
+    finally:
+        agent.SEUIL_MODELE_SUR = ancien

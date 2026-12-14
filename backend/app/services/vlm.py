@@ -11,6 +11,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import time
 from typing import Callable
 import urllib.error
@@ -233,12 +234,24 @@ def ligne_sources(passages, langue: str) -> str:
 
 
 # ---------------------------------------------------------------- mise en forme
+def _sans_repetition(texte: str) -> str:
+    """Supprime les phrases répétées dans un texte (« Conseil : ... Conseil : ... » en boucle)."""
+    phrases = re.split(r"(?<=[.!?؟])\s+", str(texte or "").strip())
+    vues, gardees = set(), []
+    for ph in phrases:
+        cle = ph.strip().lower()
+        if cle and cle not in vues:
+            vues.add(cle)
+            gardees.append(ph.strip())
+    return " ".join(gardees)
+
+
 def _liste(valeur) -> list[str]:
     if isinstance(valeur, list):
         # sans doublons : un petit modèle répète parfois la même ligne plusieurs fois
         vus, sortie = set(), []
         for v in valeur:
-            texte = str(v).strip()
+            texte = _sans_repetition(v)
             if texte and texte.lower() not in vus:
                 vus.add(texte.lower())
                 sortie.append(texte)
@@ -301,11 +314,11 @@ def lire_json(brut: str) -> dict | None:
 def mettre_en_forme(donnees: dict, langue: str) -> tuple[str, str | None, float | None]:
     """JSON du modèle -> (texte pour l'agriculteur, diagnostic, confiance)."""
     t = TITRES.get(langue, TITRES["fr"])
-    diagnostic = str(donnees.get("diagnostic") or "").strip() or None
+    diagnostic = _sans_repetition(donnees.get("diagnostic") or "") or None
     confiance = _confiance(donnees.get("confiance"))
     parties = []
     if donnees.get("observations"):
-        parties.append(f"{t['obs']} : {str(donnees['observations']).strip()}")
+        parties.append(f"{t['obs']} : {_sans_repetition(donnees['observations'])}")
     if diagnostic:
         pourcent = f" ({t['conf']} {round(confiance * 100)} %)" if confiance is not None else ""
         parties.append(f"{t['diag']} : {diagnostic}{pourcent}")
@@ -314,7 +327,7 @@ def mettre_en_forme(donnees: dict, langue: str) -> tuple[str, str | None, float 
         if elements:
             parties.append(titre + " :\n" + "\n".join(f"- {e}" for e in elements))
     if donnees.get("contacter_expert"):
-        parties.append(f"{t['expert']} : {str(donnees['contacter_expert']).strip()}")
+        parties.append(f"{t['expert']} : {_sans_repetition(donnees['contacter_expert'])}")
     questions = _liste(donnees.get("questions_complementaires"))
     if confiance is not None and confiance < settings.seuil_confiance:
         parties.append(t["doute"])
@@ -363,7 +376,8 @@ def repondre(question: str, langue: str, images: list[Image.Image], parcelle=Non
         "think": False,   # pas de « réflexion » cachée : sur CPU elle prend plusieurs minutes
         "keep_alive": settings.vlm_keep_alive,   # étape 15 : le modèle reste chargé entre deux questions
         # num_predict limite la longueur de la réponse (temps de réponse maîtrisé sur CPU)
-        "options": {"temperature": 0.2, "num_predict": settings.vlm_max_mots},
+        # repeat_penalty : évite qu'un petit modèle répète la même phrase en boucle
+        "options": {"temperature": 0.2, "num_predict": settings.vlm_max_mots, "repeat_penalty": 1.15},
     }
 
     # Étape 15 : exactement la même demande (texte, contexte, photos) -> réponse déjà calculée
